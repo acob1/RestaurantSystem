@@ -134,3 +134,40 @@ Set these environment variables in the backend API service:
 ### Meta webhook not working
 - Check Meta App webhook configuration
 - Verify `Automation__MetaBridgeToken` matches n8n credential
+
+## Diagnosing an integrated menu failure
+
+Workflow 06 previously returned `httpStatus: 500` for every unsuccessful menu fetch,
+including transport failures. That value alone does not prove the backend returned
+500. Its **Fetch menu** node calls `API_BASE_URL/api/v1/menu/items?pageSize=20`
+with a 10-second timeout. Sleeping before calling n8n does not wake the API service.
+
+Use the actual API service URL from Render (the URL above is only an example):
+
+```sh
+export API_BASE_URL='https://YOUR-ACTUAL-API-HOST.onrender.com'
+curl --http1.1 -i --max-time 90 "$API_BASE_URL/health/ready"
+curl --http1.1 -i --max-time 30 "$API_BASE_URL/api/v1/menu/items?pageSize=20"
+```
+
+A healthy menu response is HTTP 200 with an `items` array. If readiness fails,
+inspect API logs and verify database connectivity and applied EF migrations. If the
+menu returns 404, verify the deployed backend revision and API base URL. If the API
+works directly, inspect workflow 06's Fetch menu output and n8n's `API_BASE_URL`.
+A timeout can indicate a sleeping API; warm the API directly before retrying this
+development smoke test. Do not assume increasing the caller's curl timeout increases
+the workflow's HTTP node timeout or makes free-tier webhooks reliable.
+
+The updated local workflow 06 returns `menu_api_http_error` with `upstreamStatus`
+and HTTP 502 for upstream HTTP failures, `menu_api_unreachable` and HTTP 503 for
+transport failures, or `menu_api_invalid_response` for an unexpected successful
+response shape. Upstream response bodies and raw errors are never forwarded.
+Import/update and publish workflow 06 for these diagnostics to take effect; local
+file edits do not update the hosted workflow. Keep its existing protected credential
+bindings. Do not reimport workflows 01 or 02.
+
+Run the isolated formatter regression tests with:
+
+```sh
+node --test automation/tests/integrated-menu.test.mjs
+```

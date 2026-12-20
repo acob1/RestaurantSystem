@@ -329,7 +329,7 @@
       "main": [
         [
           {
-            "node": "Call existing AI conversation",
+            "node": "Call AI integrated conversation",
             "type": "main",
             "index": 0
           }
@@ -343,7 +343,7 @@
         ]
       ]
     },
-    "Call existing AI conversation": {
+    "Call AI integrated conversation": {
       "main": [
         [
           {

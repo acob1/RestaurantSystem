@@ -11,8 +11,7 @@ const valid = body && typeof body === 'object' && !Array.isArray(body)
   && typeof body.text === 'string' && body.text.trim().length > 0 && body.text.length <= 1000;
 if (!valid) return [{json:{valid:false,error:'invalid_test_message'}}];
 return [{json:{valid:true,messageId:body.messageId,recipient:TEST_RECIPIENT,
-  aiRequest:{messageId:'meta_'+body.messageId.replace(/[^A-Za-z0-9_-]/g,'_').slice(0,75),
-    customerId:'mock-meta-'+TEST_RECIPIENT,text:body.text.trim()}}}];`;
+  aiRequest:{whatsAppId:TEST_RECIPIENT,text:body.text.trim(),messageId:body.messageId}}}];`;
 
 const prepareReply = `const inbound = $('Validate test message').first().json;
 const response = $input.first().json;
@@ -55,8 +54,8 @@ export const metaWorkflow = {
       {webhookId:'restaurant-meta-test-bridge',credentials:credential('restaurantMetaBridge03','Restaurant Meta Bridge','httpHeaderAuth')}),
     node('prepare','Validate test message','n8n-nodes-base.code',[250,0],{mode:'runOnceForAllItems',jsCode:prepare}),
     branch('valid','Valid test message?',[500,0],'valid'),
-    node('ai','Call existing AI conversation','n8n-nodes-base.httpRequest',[750,-160],{
-      method:'POST',url:'https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/ai-conversation',
+    node('ai','Call AI integrated conversation','n8n-nodes-base.httpRequest',[750,-160],{
+      method:'POST',url:'https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/ai-integrated',
       authentication:'genericCredentialType',genericAuthType:'httpHeaderAuth',sendBody:true,contentType:'json',
       specifyBody:'json',jsonBody:'={{ JSON.stringify($json.aiRequest) }}',
       options:{timeout:15000,response:{response:{fullResponse:true,neverError:true,responseFormat:'json'}}}},
@@ -82,8 +81,8 @@ export const metaWorkflow = {
   connections:{
     'Authenticated internal test message':{main:[[{node:'Validate test message',type:'main',index:0}]]},
     'Validate test message':{main:[[{node:'Valid test message?',type:'main',index:0}]]},
-    'Valid test message?':{main:[[{node:'Call existing AI conversation',type:'main',index:0}],[{node:'Reject internal test message',type:'main',index:0}]]},
-    'Call existing AI conversation':{main:[[{node:'Prepare test reply',type:'main',index:0}]]},
+    'Valid test message?':{main:[[{node:'Call AI integrated conversation',type:'main',index:0}],[{node:'Reject internal test message',type:'main',index:0}]]},
+    'Call AI integrated conversation':{main:[[{node:'Prepare test reply',type:'main',index:0}]]},
     'Prepare test reply':{main:[[{node:'AI reply available?',type:'main',index:0}]]},
     'AI reply available?':{main:[[{node:'Send via Meta test number',type:'main',index:0}],[{node:'Report AI unavailable',type:'main',index:0}]]},
     'Send via Meta test number':{main:[[{node:'Classify Meta delivery',type:'main',index:0}]]},
