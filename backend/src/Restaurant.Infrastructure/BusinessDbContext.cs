@@ -21,6 +21,11 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
     public DbSet<ConversationSession> ConversationSessions => Set<ConversationSession>();
     public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
 
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<StaffUser> StaffUsers => Set<StaffUser>();
+    public DbSet<StaffSession> StaffSessions => Set<StaffSession>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         // Restaurant
@@ -180,5 +185,46 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
             b.HasIndex(x => x.SessionId);
             b.HasIndex(x => x.ExternalMessageId);
         });
+
+        // Staff
+        model.Entity<Role>(b => {
+            b.ToTable("Roles"); b.HasKey(x => x.Id);
+            b.Property(x => x.Name).HasMaxLength(30).IsRequired();
+            b.HasIndex(x => x.Name).IsUnique();
+            b.HasData(StaffRoles.All.Select((name, i) => new { Id = new Guid($"00000000-0000-0000-0000-00000000000{i + 1}"), Name = name }));
+        });
+        model.Entity<StaffUser>(b => {
+            b.ToTable("StaffUsers"); b.HasKey(x => x.Id);
+            b.Property(x => x.Email).HasMaxLength(254).IsRequired();
+            b.Property(x => x.DisplayName).HasMaxLength(100).IsRequired();
+            b.Property(x => x.PasswordHash).HasMaxLength(500).IsRequired();
+            b.HasIndex(x => x.Email).IsUnique();
+            b.HasMany(x => x.Roles).WithMany().UsingEntity("StaffUserRoles",
+                r => r.HasOne(typeof(Role)).WithMany().HasForeignKey("RoleId").OnDelete(DeleteBehavior.Restrict),
+                l => l.HasOne(typeof(StaffUser)).WithMany().HasForeignKey("StaffUserId").OnDelete(DeleteBehavior.Cascade));
+            b.Navigation(x => x.Roles).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        model.Entity<StaffSession>(b => {
+            b.ToTable("StaffSessions"); b.HasKey(x => x.Id);
+            b.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
+            b.HasIndex(x => x.TokenHash).IsUnique();
+            b.HasOne<StaffUser>().WithMany().HasForeignKey(x => x.StaffUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<AuditLog>(b => {
+            b.ToTable("AuditLogs"); b.HasKey(x => x.Id);
+            b.Property(x => x.ActorType).HasMaxLength(20).IsRequired();
+            b.Property(x => x.ActorName).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Action).HasMaxLength(60).IsRequired();
+            b.Property(x => x.ResourceType).HasMaxLength(60).IsRequired();
+            b.Property(x => x.ResourceId).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Detail).HasMaxLength(500);
+            b.HasIndex(x => x.OccurredAt);
+            b.HasIndex(x => x.ResourceId);
+        });
+
+        // Every aggregate assigns its own key, so a new child found through a tracked parent is an insert, not an update.
+        foreach (var entity in model.Model.GetEntityTypes())
+            if (entity.FindProperty("Id") is { ClrType: var type } id && type == typeof(Guid))
+                id.ValueGenerated = Microsoft.EntityFrameworkCore.Metadata.ValueGenerated.Never;
     }
 }

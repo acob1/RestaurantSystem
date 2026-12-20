@@ -1,11 +1,13 @@
-using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Restaurant.Application;
 using Restaurant.Infrastructure;
 using Restaurant.API;
+using Restaurant.API.Endpoints;
+using Restaurant.API.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 if (int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var port)) builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
@@ -13,44 +15,63 @@ if (builder.Configuration.GetValue<bool>("Payments:AllowLivePayments") ||
     !string.Equals(builder.Configuration["Paystack:Mode"] ?? "Test", "Test", StringComparison.OrdinalIgnoreCase))
     throw new InvalidOperationException("This milestone only supports test payments.");
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ErrorHandler>();
+builder.Services.AddValidation();
 builder.Services.AddOpenApi();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentActor, HttpActor>();
+builder.Services.AddAuthentication(RestaurantAuthenticationHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, RestaurantAuthenticationHandler>(RestaurantAuthenticationHandler.SchemeName, null);
+builder.Services.AddAuthorization(Policies.Configure);
+if (builder.Configuration.GetValue<bool>("Proxy:TrustForwardedHeaders"))
+    builder.Services.Configure<ForwardedHeadersOptions>(o => {
+        // Only for hosts such as Render where every request arrives through the platform proxy.
+        o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        o.KnownIPNetworks.Clear(); o.KnownProxies.Clear(); o.ForwardLimit = 1;
+    });
 builder.Services.AddHttpClient("meta-test-bridge", client => client.Timeout = TimeSpan.FromSeconds(35));
 builder.Services.AddHostedService<MetaTestDispatchWorker>();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"));
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
-builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).AllowAnyHeader().WithMethods("GET")));
-builder.Services.AddRateLimiter(o => {
-    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    o.AddFixedWindowLimiter("read", p => { p.PermitLimit = 120; p.Window = TimeSpan.FromMinutes(1); p.QueueLimit = 0; });
-});
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).WithHeaders("Authorization", "Content-Type")
+    .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")));
+builder.Services.AddRateLimiter(o => RateLimits.Configure(o, builder.Configuration));
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("postgresql", tags: ["ready"]);
 var app = builder.Build();
+if (app.Configuration.GetValue<bool>("Proxy:TrustForwardedHeaders")) app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseCors();
+app.UseAuthentication();
 app.UseRateLimiter();
+app.UseAuthorization();
 app.Use(async (ctx, next) => {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
     ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
     await next(ctx);
 });
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
-app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = x => x.Tags.Contains("ready") });
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
-var api = app.MapGroup("/api/v1").RequireRateLimiting("read");
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = x => x.Tags.Contains("ready") }).AllowAnonymous();
+if (app.Environment.IsDevelopment()) app.MapOpenApi().AllowAnonymous();
+var api = app.MapGroup("/api/v1");
+api.MapStaff();
+api.MapCustomers();
+api.MapOrders();
+api.MapPayments();
 api.MapMetaWebhook();
-api.MapBusinessEndpoints();
-api.MapGet("/system/status", () => new SystemStatusDto("Phase 3", "Test", "GHS",
-    ["API connectivity", "Database readiness", "Restaurant profile", "Menu", "Customers", "Carts", "Orders", "Payments", "Conversations", "WhatsApp webhooks"],
-    ["Staff authentication", "Kitchen dashboard", "Reports", "Cloudinary images"]));
-api.MapGet("/restaurant", async Task<IResult> (ICatalogQueries queries, CancellationToken ct) =>
-    await queries.Restaurant(ct) is { } restaurant ? Results.Ok(restaurant) : Results.NotFound());
-api.MapGet("/menu/categories", async (ICatalogQueries queries, CancellationToken ct) => Results.Ok(await queries.Categories(ct)));
-api.MapGet("/menu/items", async Task<IResult> (ICatalogQueries queries, int? page, int? pageSize, CancellationToken ct) => {
-    if (page is < 1 or > 100000 || pageSize is < 1 or > 100)
-        return Results.ValidationProblem(new Dictionary<string, string[]> { ["pagination"] = ["page must be 1–100000; pageSize must be 1–100."] });
-    return Results.Ok(await queries.Items(page ?? 1, pageSize ?? 20, ct));
-});
+api.MapCatalog();
+if (args.Contains("--create-owner")) {
+    // One-shot bootstrap: the password comes from the environment and is never logged or defaulted.
+    using var scope = app.Services.CreateScope();
+    var staff = scope.ServiceProvider.GetRequiredService<IStaffService>();
+    string Setting(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value
+        : throw new InvalidOperationException($"{name} is required.");
+    if ((await staff.List(default)).Any(x => x.Active && x.Roles.Contains(Restaurant.Domain.StaffRoles.Owner)))
+        throw new InvalidOperationException("An active owner already exists. Manage staff from the dashboard.");
+    await staff.Create(new(Setting("OWNER_EMAIL"), Setting("OWNER_NAME"), Setting("OWNER_PASSWORD"), [Restaurant.Domain.StaffRoles.Owner]), default);
+    Console.WriteLine("Owner account created.");
+    return;
+}
 if (args.Contains("--migrate")) {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<BusinessDbContext>();

@@ -15,6 +15,8 @@ namespace Restaurant.IntegrationTests;
 // An explicit database is accepted only when its name ends in _test. It is never dropped.
 public sealed class ApiFixture : IAsyncLifetime
 {
+    public const string ServiceToken = "integration-service-token-0123456789";
+    public const string Password = "correct-horse-battery";
     private PostgreSqlContainer? container;
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public async Task InitializeAsync()
@@ -29,6 +31,8 @@ public sealed class ApiFixture : IAsyncLifetime
             b.UseEnvironment("Testing");
             // Host settings are visible during minimal-host startup, before DI registration.
             b.UseSetting("ConnectionStrings:DefaultConnection", connection);
+            b.UseSetting("Automation:SharedSecret", ServiceToken);
+            foreach (var limit in new[] { "Login", "Anonymous", "User", "Webhook" }) b.UseSetting($"RateLimits:{limit}PerMinute", "100000");
             b.UseSetting("Meta:TestMode", "true");
             b.UseSetting("Meta:VerifyToken", "integration-test-verify-token");
             b.UseSetting("Meta:AppSecret", "integration-test-app-secret");
@@ -39,6 +43,29 @@ public sealed class ApiFixture : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<BusinessDbContext>();
         await db.Database.MigrateAsync();
         if (!await db.Restaurants.AnyAsync()) { db.Restaurants.Add(new RestaurantProfile()); await db.SaveChangesAsync(); }
+    }
+    public HttpClient Anonymous() => Factory.CreateClient();
+    public HttpClient Automation()
+    {
+        var client = Factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Restaurant-Service-Token", ServiceToken);
+        return client;
+    }
+    /// <summary>Creates a real staff account with the role and signs in through the API.</summary>
+    public async Task<HttpClient> Staff(params string[] roles)
+    {
+        var email = $"{Guid.NewGuid():N}@example.test";
+        using (var scope = Factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<IStaffService>().Create(new(email, string.Join(" ", roles) + " Tester", Password, roles), default);
+        var client = Factory.CreateClient();
+        var login = await (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, Password))).Content.ReadFromJsonAsync<LoginResult>();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", login!.Token);
+        return client;
+    }
+    public async Task<T> Db<T>(Func<BusinessDbContext, Task<T>> work)
+    {
+        using var scope = Factory.Services.CreateScope();
+        return await work(scope.ServiceProvider.GetRequiredService<BusinessDbContext>());
     }
     public async Task DisposeAsync() { await Factory.DisposeAsync(); if (container is not null) await container.DisposeAsync(); }
 }

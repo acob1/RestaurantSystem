@@ -33,6 +33,9 @@ for (const file of files) {
       assert.ok(names.has(source), source);
       for (const output of connection.main) for (const target of output ?? []) assert.ok(names.has(target.node), target.node);
     }
+    for (const node of workflow.nodes)
+      if (/restaurant-api[^/]*\.onrender\.com/.test(node.parameters.url ?? '') && file !== '06-ai-integrated.json')
+        assert.equal(node.credentials?.httpHeaderAuth?.name, 'Restaurant API service', `${node.name} must authenticate to the API`);
     const text = JSON.stringify(workflow);
     assert.doesNotMatch(text, /gsk_[A-Za-z0-9]|sk_(test|live)_[A-Za-z0-9]|EAA[A-Za-z0-9]{20}/);
   });

@@ -25,6 +25,7 @@ public static class DependencyInjection
         services.AddSingleton<ICloudinaryService, CloudinaryService>();
 
         // Business services
+        services.AddScoped<IStaffService, StaffService>();
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<ICartService, CartService>();
         services.AddScoped<IOrderService, OrderService>();

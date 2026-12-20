@@ -3,8 +3,9 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Restaurant.Infrastructure;
+using Restaurant.API.Security;
 
-namespace Restaurant.API;
+namespace Restaurant.API.Endpoints;
 
 public static class MetaWebhookEndpoints
 {
@@ -12,8 +13,10 @@ public static class MetaWebhookEndpoints
 
     public static void MapMetaWebhook(this RouteGroupBuilder api)
     {
-        api.MapGet("/webhooks/whatsapp", Verify);
-        api.MapPost("/webhooks/whatsapp", Receive);
+        // Anonymous because Meta cannot sign in; the verify token and raw-body signature are the authentication.
+        var webhook = api.MapGroup("/webhooks/whatsapp").WithTags("Webhooks").AllowAnonymous().RequireRateLimiting(RateLimits.Webhook);
+        webhook.MapGet("", Verify);
+        webhook.MapPost("", Receive);
     }
 
     private static IResult Verify(HttpRequest request, IConfiguration config)

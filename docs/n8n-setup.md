@@ -27,7 +27,7 @@ Create these credentials in n8n:
 ### 1. Restaurant development webhook (Header Auth)
 - **Name**: `Restaurant development webhook`
 - **ID**: `restaurantHeaderAuth01`
-- **Header Name**: `X-Webhook-Token`
+- **Header Name**: `X-Restaurant-Webhook-Token`
 - **Header Value**: (generate a secure token, 32+ characters)
 
 ### 2. Restaurant Groq API (Bearer Auth)
@@ -38,13 +38,19 @@ Create these credentials in n8n:
 ### 3. Restaurant Meta Bridge (Header Auth)
 - **Name**: `Restaurant Meta Bridge`
 - **ID**: `restaurantMetaBridge03`
-- **Header Name**: `X-Bridge-Token`
+- **Header Name**: `X-Restaurant-Meta-Bridge-Token`
 - **Header Value**: (generate a secure token, must match ASP.NET Core `Automation__MetaBridgeToken`)
 
 ### 4. Restaurant Meta Test API (Bearer Auth)
 - **Name**: `Restaurant Meta Test API`
 - **ID**: `restaurantMetaBearer03`
 - **Token**: (your Meta WhatsApp Cloud API access token)
+
+### 5. Restaurant API service (Header Auth)
+- **Name**: `Restaurant API service`
+- **ID**: `restaurantServiceAuth04`
+- **Header Name**: `X-Restaurant-Service-Token`
+- **Header Value**: (a distinct random token of at least 24 characters; must match ASP.NET Core `Automation__SharedSecret`)
 
 ## Workflow Configuration
 
@@ -95,7 +101,7 @@ Set these environment variables in the backend API service:
    ```bash
    curl -X POST https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/ai-integrated \
      -H "Content-Type: application/json" \
-     -H "X-Webhook-Token: YOUR_TOKEN" \
+     -H "X-Restaurant-Webhook-Token: YOUR_TOKEN" \
      -d '{"whatsAppId": "233501234567", "text": "hello"}'
    ```
 
