@@ -1,0 +1,173 @@
+{
+  "id": "restaurantDailyReport10",
+  "name": "10 · Daily restaurant report",
+  "active": false,
+  "nodes": [
+    {
+      "id": "schedule",
+      "name": "Every day at 21:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 21 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "report",
+      "name": "Get report from API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://restaurant-api-test.onrender.com/api/v1/reports",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 50000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "restaurantServiceAuth04",
+          "name": "Restaurant API service"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "prepare",
+      "name": "Prepare report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const RECIPIENT = 'REPLACE_WITH_ALLOWLISTED_STAFF_RECIPIENT';\nconst answer = $input.first().json;\nif (!/^[0-9]{8,15}$/.test(RECIPIENT)) throw new Error('Set the staff recipient first.');\nif (Number(answer.statusCode) !== 200 || typeof answer.body?.summary !== 'string') throw new Error('The API did not return a report.');\nreturn [{json:{outbound:{messaging_product:'whatsapp',recipient_type:'individual',to:RECIPIENT,type:'text',text:{preview_url:false,body:answer.body.summary.slice(0,2000)}}}}];"
+      }
+    },
+    {
+      "id": "meta",
+      "name": "Send via Meta test number",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        750,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/REPLACE_WITH_GRAPH_VERSION/REPLACE_WITH_TEST_PHONE_NUMBER_ID/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.outbound) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "restaurantMetaBearer03",
+          "name": "Restaurant Meta Test API"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "note",
+      "name": "Contract",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -460
+      ],
+      "parameters": {
+        "content": "## Daily report\nSends the API's own summary of orders, verified payments, refunds and open reconciliation to one staff test number at 21:30 Accra time. No retry after sending, so staff never get the same report twice. The full report is always in the dashboard.",
+        "height": 260,
+        "width": 900
+      }
+    }
+  ],
+  "connections": {
+    "Every day at 21:30": {
+      "main": [
+        [
+          {
+            "node": "Get report from API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get report from API": {
+      "main": [
+        [
+          {
+            "node": "Prepare report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare report": {
+      "main": [
+        [
+          {
+            "node": "Send via Meta test number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 60,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": []
+}

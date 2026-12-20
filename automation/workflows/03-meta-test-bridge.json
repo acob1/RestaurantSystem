@@ -94,7 +94,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.aiRequest) }}",
         "options": {
-          "timeout": 15000,
+          "timeout": 42000,
           "response": {
             "response": {
               "fullResponse": true,
@@ -123,7 +123,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const inbound = $('Validate test message').first().json;\nconst response = $input.first().json;\nconst status = Number(response.statusCode ?? response.status ?? 0);\nconst ai = response.body ?? response;\nif (status !== 200 || ai.ok !== true || typeof ai.reply !== 'string' || ai.reply.length < 1 || ai.reply.length > 1000)\n  return [{json:{sendable:false,messageId:inbound.messageId,\n    error:status === 429 || ai.error === 'ai_rate_limited' ? 'ai_rate_limited' : 'ai_unavailable',\n    upstreamStatus:status,httpStatus:503}}];\nreturn [{json:{sendable:true,messageId:inbound.messageId,\n  outbound:{messaging_product:'whatsapp',recipient_type:'individual',to:inbound.recipient,type:'text',\n    text:{preview_url:false,body:ai.reply}}}}];"
+        "jsCode": "const inbound = $('Validate test message').first().json;\nconst response = $input.first().json;\nconst status = Number(response.statusCode ?? response.status ?? 0);\nconst ai = response.body ?? response;\n// A person is handling this chat, so nothing may be sent.\nif (status === 200 && ai.ok === true && ai.silent === true)\n  return [{json:{sendable:false,ok:true,silent:true,messageId:inbound.messageId,upstreamStatus:status,httpStatus:200}}];\nif (status !== 200 || ai.ok !== true || typeof ai.reply !== 'string' || ai.reply.length < 1 || ai.reply.length > 4000)\n  return [{json:{sendable:false,messageId:inbound.messageId,\n    error:status === 429 || ai.error === 'ai_rate_limited' ? 'ai_rate_limited' : 'ai_unavailable',\n    upstreamStatus:status,httpStatus:503}}];\nreturn [{json:{sendable:true,messageId:inbound.messageId,\n  outbound:{messaging_product:'whatsapp',recipient_type:'individual',to:inbound.recipient,type:'text',\n    text:{preview_url:false,body:ai.reply}}}}];"
       }
     },
     {
@@ -272,7 +272,7 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ {ok:false,messageId:$json.messageId,error:$json.error,upstreamStatus:$json.upstreamStatus} }}",
+        "responseBody": "={{ {ok:$json.ok===true,messageId:$json.messageId,...($json.silent?{silent:true}:{error:$json.error}),upstreamStatus:$json.upstreamStatus} }}",
         "options": {
           "responseCode": "={{ $json.httpStatus }}",
           "responseHeaders": {
@@ -296,7 +296,7 @@
         -500
       ],
       "parameters": {
-        "content": "## Meta test bridge — inactive until configured\nOnly the ASP.NET Core signed webhook should feed this authenticated internal endpoint. Replace the test phone ID, allowlisted recipient and supported Graph version before importing. Bind separate Header Auth and Meta Bearer Auth credentials. This calls existing workflow 02 without changing it. It sends only to the one test recipient; no orders or payments.",
+        "content": "## Meta test bridge — inactive until configured\nOnly the ASP.NET Core signed webhook should feed this authenticated internal endpoint. Replace the test phone ID, allowlisted recipient and supported Graph version before importing. Bind separate Header Auth and Meta Bearer Auth credentials. This calls workflow 06 and sends its answer only to the one test recipient. It sends nothing while a person is handling the chat.",
         "height": 245,
         "width": 850
       }

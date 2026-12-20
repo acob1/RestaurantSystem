@@ -31,7 +31,7 @@ if (builder.Configuration.GetValue<bool>("Proxy:TrustForwardedHeaders"))
         o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
         o.KnownIPNetworks.Clear(); o.KnownProxies.Clear(); o.ForwardLimit = 1;
     });
-builder.Services.AddHttpClient("meta-test-bridge", client => client.Timeout = TimeSpan.FromSeconds(35));
+builder.Services.AddHttpClient("meta-test-bridge", client => client.Timeout = TimeSpan.FromSeconds(65));
 builder.Services.AddHostedService<MetaTestDispatchWorker>();
 builder.Services.AddSingleton<MaintenanceSignal>();
 builder.Services.AddHostedService<MaintenanceWorker>();

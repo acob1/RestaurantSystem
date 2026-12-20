@@ -57,11 +57,13 @@ test('only a successful bounded AI reply produces a Meta text request',()=>{
   assert.equal(valid.outbound.to,'233201234567');
   assert.equal(valid.outbound.text.body,'Akwaaba!');
   for(const response of [{statusCode:429,body:{}},{statusCode:200,body:{ok:false,reply:'bad'}},
-    {statusCode:200,body:{ok:true,reply:'x'.repeat(1001)}}]){
+    {statusCode:200,body:{ok:true,reply:'x'.repeat(4001)}}]){
     const bad=run('Prepare test reply',response,{'Validate test message':prepared});
     assert.equal(bad.sendable,false);
     assert.equal(bad.outbound,undefined);
   }
+  const silent=run('Prepare test reply',{statusCode:200,body:{ok:true,silent:true}},{'Validate test message':prepared});
+  assert.deepEqual([silent.sendable,silent.ok,silent.httpStatus],[false,true,200]);
   const rateLimited=run('Prepare test reply',{statusCode:503,body:{ok:false,error:'ai_rate_limited'}},{'Validate test message':prepared});
   assert.equal(rateLimited.error,'ai_rate_limited');
 });

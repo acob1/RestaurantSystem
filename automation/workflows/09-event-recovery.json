@@ -1,0 +1,127 @@
+{
+  "id": "restaurantEventRecovery09",
+  "name": "09 · Event recovery",
+  "active": false,
+  "nodes": [
+    {
+      "id": "schedule",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "run",
+      "name": "Run API maintenance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://restaurant-api-test.onrender.com/api/v1/internal/maintenance",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 50000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "restaurantServiceAuth04",
+          "name": "Restaurant API service"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "check",
+      "name": "Check result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const answer = $input.first().json;\nif (Number(answer.statusCode) !== 200) throw new Error('The API did not complete maintenance. The next run will try again.');\nreturn [{json:answer.body}];"
+      }
+    },
+    {
+      "id": "note",
+      "name": "Contract",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -460
+      ],
+      "parameters": {
+        "content": "## Event recovery\nAsks the API to finish outstanding work: unhandled Paystack notifications, missed payments, unpaid orders past their time, waiting messages and retention clean-up. The call wakes a sleeping API and is safe to repeat.\nneedsAttention counts events a person must decide about in the dashboard. A sleeping free n8n instance does not run schedules.",
+        "height": 260,
+        "width": 900
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Run API maintenance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run API maintenance": {
+      "main": [
+        [
+          {
+            "node": "Check result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 60,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -1,0 +1,244 @@
+{
+  "id": "restaurantOrderNotify07",
+  "name": "07 · Order and payment notifications",
+  "active": false,
+  "nodes": [
+    {
+      "id": "webhook",
+      "name": "Message from API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "authentication": "headerAuth",
+        "httpMethod": "POST",
+        "path": "restaurant-dev/order-notification",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "restaurant-order-notification",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "restaurantMetaBridge03",
+          "name": "Restaurant Meta Bridge"
+        }
+      }
+    },
+    {
+      "id": "check",
+      "name": "Check message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ALLOWED_RECIPIENT = 'REPLACE_WITH_ALLOWLISTED_RECIPIENT';\nconst body = $input.first().json.body;\nconst deliveryId = body && typeof body.deliveryId === 'string' && /^[0-9a-f-]{36}$/.test(body.deliveryId) ? body.deliveryId : null;\nconst valid = deliveryId !== null && /^[0-9]{8,15}$/.test(ALLOWED_RECIPIENT) && body.to === ALLOWED_RECIPIENT\n  && typeof body.text === 'string' && body.text.trim().length > 0 && body.text.length <= 2000;\nif (!valid) return [{json:{valid:false,result:{deliveryId,result:'invalid'}}}];\nreturn [{json:{valid:true,deliveryId,outbound:{messaging_product:'whatsapp',recipient_type:'individual',to:ALLOWED_RECIPIENT,type:'text',text:{preview_url:false,body:body.text}}}}];"
+      }
+    },
+    {
+      "id": "valid",
+      "name": "Allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "is-true",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "meta",
+      "name": "Send via Meta test number",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        750,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/REPLACE_WITH_GRAPH_VERSION/REPLACE_WITH_TEST_PHONE_NUMBER_ID/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.outbound) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "restaurantMetaBearer03",
+          "name": "Restaurant Meta Test API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "classify",
+      "name": "Classify Meta answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const deliveryId = $('Check message').first().json.deliveryId;\nconst answer = $input.first().json;\nconst status = Number(answer.statusCode ?? 0);\nconst id = answer.body?.messages?.[0]?.id;\nconst code = Number(answer.body?.error?.code ?? 0);\nif (status >= 200 && status < 300 && typeof id === 'string' && id.startsWith('wamid.')) return [{json:{result:{deliveryId,result:'sent',outboundMessageId:id}}}];\n// A 4xx means Meta refused it, so trying again is safe. Anything else might have been sent and is reported as unknown.\nif (status >= 400 && status < 500) return [{json:{result:{deliveryId,result:'refused',error:status === 401 || code === 190 ? 'meta_token_expired' : status === 429 || [4,17,80007].includes(code) ? 'meta_rate_limited' : 'meta_refused'}}}];\nreturn [{json:{result:{deliveryId,result:'unknown'}}}];"
+      }
+    },
+    {
+      "id": "done",
+      "name": "Report result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1250,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.result }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "note",
+      "name": "Contract",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -460
+      ],
+      "parameters": {
+        "content": "## Customer notifications\nThe API sends {deliveryId, topic, to, text} when an order or payment changes, or when staff reply to a chat. This workflow only delivers that text to the one allowlisted test recipient and reports sent, refused, invalid or unknown.\nThe API never repeats an unknown result by itself. Covers payment confirmation and order tracking.",
+        "height": 260,
+        "width": 900
+      }
+    }
+  ],
+  "connections": {
+    "Message from API": {
+      "main": [
+        [
+          {
+            "node": "Check message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check message": {
+      "main": [
+        [
+          {
+            "node": "Allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Allowed?": {
+      "main": [
+        [
+          {
+            "node": "Send via Meta test number",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send via Meta test number": {
+      "main": [
+        [
+          {
+            "node": "Classify Meta answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Meta answer": {
+      "main": [
+        [
+          {
+            "node": "Report result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 60,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": []
+}
