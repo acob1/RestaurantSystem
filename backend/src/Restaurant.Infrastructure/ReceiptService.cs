@@ -111,7 +111,7 @@ public sealed class ReceiptService(BusinessDbContext db, IMediaStorage storage, 
                 var order = await db.Orders.SingleAsync(x => x.Id == orderId, ct);
                 if (order.Status == OrderStatus.PaymentUnderReview)
                 {
-                    await db.Move(order, OrderStatus.AwaitingPayment, "Payment rejected", current.Actor, ct);
+                    await db.Move(order, OrderStatus.AwaitingPayment, request.Notes.Trim().Length > 500 ? request.Notes.Trim()[..500] : request.Notes.Trim(), current.Actor, ct);
                     // The customer gets a fresh window to pay again.
                     order.SetPaymentDue(time.GetUtcNow().AddMinutes((await db.CurrentSettings(ct)).PaymentWindowMinutes));
                 }

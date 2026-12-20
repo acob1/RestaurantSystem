@@ -36,6 +36,9 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
     public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
 
+    public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
+    public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         // Restaurant
@@ -229,6 +232,27 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
             b.HasIndex(x => new { x.Provider, x.Kind, x.ExternalId }).IsUnique();
             b.HasIndex(x => x.State);
         });
+        model.Entity<OutboxEvent>(b => {
+            b.ToTable("OutboxEvents"); b.HasKey(x => x.Id);
+            b.Property(x => x.Type).HasMaxLength(60).IsRequired();
+            b.Property(x => x.Detail).HasMaxLength(500);
+            b.HasOne<Order>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => x.CreatedAt).HasFilter("\"ProcessedAt\" IS NULL");
+        });
+        model.Entity<NotificationDelivery>(b => {
+            b.ToTable("NotificationDeliveries"); b.HasKey(x => x.Id);
+            b.Property(x => x.Audience).HasConversion<string>().HasMaxLength(20).IsRequired();
+            b.Property(x => x.State).HasConversion<string>().HasMaxLength(20).IsRequired();
+            b.Property(x => x.Topic).HasMaxLength(60).IsRequired();
+            b.Property(x => x.Text).HasMaxLength(2000).IsRequired();
+            b.Property(x => x.ExternalMessageId).HasMaxLength(200);
+            b.Property(x => x.LastError).HasMaxLength(200);
+            b.HasOne<OutboxEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.SetNull);
+            b.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.EventId, x.Audience }).IsUnique();
+            b.HasIndex(x => new { x.State, x.NextAttemptAt });
+        });
         model.Entity<WebhookEvent>(b => {
             b.ToTable("WebhookEvents"); b.HasKey(x => x.Id);
             b.Property(x => x.Source).HasMaxLength(20).IsRequired();
@@ -274,7 +298,8 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
             b.Property(x => x.ExternalMessageId).HasMaxLength(200);
             b.HasOne<ConversationSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
             b.HasIndex(x => x.SessionId);
-            b.HasIndex(x => x.ExternalMessageId);
+            // One stored message per WhatsApp message, whatever is delivered twice.
+            b.HasIndex(x => x.ExternalMessageId).IsUnique();
         });
 
         // Staff

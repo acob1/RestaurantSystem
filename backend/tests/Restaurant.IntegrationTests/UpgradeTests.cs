@@ -31,6 +31,8 @@ public sealed class UpgradeTests(ApiFixture fixture) : IClassFixture<ApiFixture>
             Assert.Empty((await db.CartItems.AsNoTracking().SingleAsync()).AddonIds);
             Assert.Equal(5000, (await db.Orders.AsNoTracking().SingleAsync()).TotalMinor);
             await AssertReceipt(db);
+            Assert.Equal(3000, (await db.PaymentTransactions.AsNoTracking().SingleAsync()).AmountMinor);
+            Assert.Equal(1, await db.ConversationMessages.CountAsync(x => x.ExternalMessageId == "wamid.twice"));
         }
         finally
         {
@@ -56,5 +58,10 @@ public sealed class UpgradeTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         INSERT INTO "PaymentAttempts" ("Id","OrderId","Reference","Method","Status","AmountMinor","Currency","CreatedAt","UpdatedAt") VALUES ('00000000-0000-0000-0000-000000000007','00000000-0000-0000-0000-000000000006','PAY-1','MoMo','Pending',5000,'GHS',now(),now());
         INSERT INTO "PaymentEvidences" ("Id","PaymentAttemptId","CloudinaryPublicId","CloudinaryAssetId","CloudinaryUrl","FileHash","UploadedAt") VALUES ('00000000-0000-0000-0000-000000000008','00000000-0000-0000-0000-000000000007','payment-evidence/old','asset-old','https://res.cloudinary.com/demo/old.jpg','ABCD',now());
         INSERT INTO "PaymentReviews" ("Id","PaymentAttemptId","EvidenceId","CreatedAt") VALUES ('00000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000007','00000000-0000-0000-0000-000000000008',now());
+        INSERT INTO "PaymentAttempts" ("Id","OrderId","Reference","Method","Status","AmountMinor","Currency","CreatedAt","UpdatedAt","VerifiedAt") VALUES ('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000006','PAY-0','MoMo','Verified',3000,'GHS',now(),now(),now());
+        INSERT INTO "ConversationSessions" ("Id","CustomerId","State","StartedAt","LastMessageAt") VALUES ('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000003','Active',now(),now());
+        INSERT INTO "ConversationMessages" ("Id","SessionId","Direction","Content","ExternalMessageId","Timestamp") VALUES
+            ('00000000-0000-0000-0000-000000000012','00000000-0000-0000-0000-000000000011','Inbound','Hi','wamid.twice',now()),
+            ('00000000-0000-0000-0000-000000000013','00000000-0000-0000-0000-000000000011','Inbound','Hi','wamid.twice',now());
         """;
 }

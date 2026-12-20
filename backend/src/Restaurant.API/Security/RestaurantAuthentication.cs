@@ -26,6 +26,10 @@ public static class Policies
     public const string StaffAdmin = "staff.admin";
     public const string Reports = "reports";
     public const string Events = "events";
+    /// <summary>Turning a customer's message into an action. Only the automation service speaks for customers.</summary>
+    public const string Assistant = "assistant";
+    /// <summary>Sending an uncertain message again is a human judgement.</summary>
+    public const string EventsRetry = "events.retry";
 
     /// <summary>Claimed only by the n8n service token. It is deliberately absent from every financial and status policy.</summary>
     public const string AutomationRole = "Automation";
@@ -46,6 +50,8 @@ public static class Policies
         Add(StaffAdmin, StaffRoles.Owner);
         Add(Reports, AutomationRole, StaffRoles.Owner, StaffRoles.Manager, StaffRoles.Finance);
         Add(Events, AutomationRole, StaffRoles.Owner, StaffRoles.Manager);
+        Add(Assistant, AutomationRole);
+        Add(EventsRetry, StaffRoles.Owner, StaffRoles.Manager);
         // Any endpoint that forgets to declare a policy is owner-only rather than public.
         options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireRole(StaffRoles.Owner).Build();
         options.DefaultPolicy = options.GetPolicy(Staff)!;

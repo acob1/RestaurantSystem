@@ -32,8 +32,7 @@ public static class PaystackWebhookEndpoints
         api.MapPost("/webhooks/paystack", Receive).WithTags("Webhooks").AllowAnonymous().RequireRateLimiting(RateLimits.Webhook);
 
     /// <summary>Records that Paystack has news. The payment itself only changes after asking Paystack directly.</summary>
-    private static async Task<IResult> Receive(HttpRequest request, IPaymentGateway gateway, BusinessDbContext db, TimeProvider time,
-        MaintenanceSignal signal, CancellationToken ct)
+    private static async Task<IResult> Receive(HttpRequest request, IPaymentGateway gateway, BusinessDbContext db, TimeProvider time, CancellationToken ct)
     {
         if (!gateway.IsConfigured) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (await RawBody.Read(request, 256 * 1024, ct) is not { } raw) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
@@ -59,7 +58,6 @@ public static class PaystackWebhookEndpoints
             VALUES ({entry.Id}, {entry.Source}, {entry.EventKey}, {entry.Type}, {entry.Reference}, {entry.State}, 0, {entry.ReceivedAt}, {entry.NextAttemptAt})
             ON CONFLICT ("Source", "EventKey") DO NOTHING
             """, ct) == 1;
-        signal.Wake();
         return Results.Ok(new { accepted });
     }
 }

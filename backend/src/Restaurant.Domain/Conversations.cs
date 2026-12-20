@@ -25,9 +25,12 @@ public sealed class ConversationSession
     public void LinkOrder(Guid orderId) { ActiveOrderId = orderId; ActiveCartId = null; }
     public void HandOff(string reason)
     {
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500) throw new BusinessRuleException("A handoff reason of 1–500 characters is required.");
+        if (State == ConversationState.Closed) throw new BusinessRuleException("This conversation is closed.");
         State = ConversationState.HandedOff; HandoffReason = reason; LastMessageAt = DateTimeOffset.UtcNow;
     }
-    public void Resume() { State = ConversationState.Active; LastMessageAt = DateTimeOffset.UtcNow; }
+    public void Touch() => LastMessageAt = DateTimeOffset.UtcNow;
+    public void Resume() { State = ConversationState.Active; HandoffReason = null; LastMessageAt = DateTimeOffset.UtcNow; }
     public void Close() { State = ConversationState.Closed; EndedAt = DateTimeOffset.UtcNow; }
     public void MarkIdle() { State = ConversationState.Idle; }
 }

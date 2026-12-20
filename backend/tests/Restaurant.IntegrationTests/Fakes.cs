@@ -120,3 +120,27 @@ public sealed class FakeWhatsApp : HttpMessageHandler
         });
     }
 }
+
+/// <summary>Answers like the notification workflows and records what they were asked to send.</summary>
+public sealed class FakeN8n : HttpMessageHandler
+{
+    public const string Token = "integration-bridge-token";
+    public ConcurrentQueue<(string Path, Guid DeliveryId, string? To, string Text)> Sent { get; } = new();
+    public bool Ready { get; set; } = true;
+    /// <summary>sent, refused, invalid, unknown, timeout, offline or unpublished.</summary>
+    public string Mode { get; set; } = "sent";
+    public void Reset() { Sent.Clear(); Ready = true; Mode = "sent"; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (request.RequestUri!.AbsolutePath == "/healthz/readiness") return new(Ready ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.ServiceUnavailable);
+        Assert.Equal(Token, request.Headers.GetValues("X-Restaurant-Meta-Bridge-Token").Single());
+        var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement;
+        var id = body.GetProperty("deliveryId").GetGuid();
+        if (Mode == "offline") throw new HttpRequestException(HttpRequestError.ConnectionError, "refused");
+        if (Mode == "unpublished") return new(System.Net.HttpStatusCode.NotFound);
+        Sent.Enqueue((request.RequestUri.AbsolutePath, id, body.GetProperty("to").GetString(), body.GetProperty("text").GetString()!));
+        if (Mode == "timeout") throw new TaskCanceledException();
+        return new(System.Net.HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(new { deliveryId = id, result = Mode, outboundMessageId = "wamid.out" }) };
+    }
+}

@@ -37,6 +37,10 @@ public static class DependencyInjection
         services.AddScoped<IReceiptService, ReceiptService>();
         services.AddScoped<IMaintenanceService, MaintenanceService>();
         services.AddScoped<ReceiptInbox>();
+        services.AddScoped<IAssistantService, AssistantService>();
+        services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IReportService, ReportService>();
+        services.AddHttpClient<NotificationService>(x => x.Timeout = TimeSpan.FromSeconds(60));
         services.AddHttpClient<IPaymentGateway, PaystackGateway>(x => x.Timeout = TimeSpan.FromSeconds(15));
         // Redirects are refused so the WhatsApp access token cannot be carried to another host.
         services.AddHttpClient<IWhatsAppMedia, WhatsAppMedia>(x => x.Timeout = TimeSpan.FromSeconds(20))

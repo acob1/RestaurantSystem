@@ -7,13 +7,21 @@ using Restaurant.Domain;
 
 namespace Restaurant.Infrastructure;
 
-public sealed class MaintenanceService(BusinessDbContext db, IServiceScopeFactory scopes, IPaymentGateway gateway, IMediaStorage storage,
+public sealed class MaintenanceService(BusinessDbContext db, IServiceScopeFactory scopes, IPaymentGateway gateway, IMediaStorage storage, IEventService events,
     IConfiguration config, TimeProvider time, ILogger<MaintenanceService> logger) : IMaintenanceService
 {
     private const int Batch = 20, MaxAttempts = 10;
 
     public async Task<MaintenanceReport> Run(CancellationToken ct) =>
-        new(await HandleWebhooks(ct), await CheckPayments(ct), await ExpireOrders(ct), await Clean(ct));
+        new(await HandleWebhooks(ct), await CheckPayments(ct), await ExpireOrders(ct), await Notify(ct), await Clean(ct), (await events.NeedingAttention(ct)).Count);
+
+    private async Task<int> Notify(CancellationToken ct)
+    {
+        var sent = 0;
+        try { await InScope<NotificationService>(async x => sent = await x.Run(ct)); }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogWarning("Notifications could not be processed ({Type}).", ex.GetType().Name); }
+        return sent;
+    }
 
     private async Task<int> HandleWebhooks(CancellationToken ct)
     {
@@ -98,7 +106,7 @@ public sealed class MaintenanceService(BusinessDbContext db, IServiceScopeFactor
     {
         var now = time.GetUtcNow();
         DateTimeOffset Days(string name, int fallback) => now.AddDays(-Math.Max(1, config.GetValue("Retention:" + name, fallback)));
-        DateTimeOffset receipts = Days("ReceiptDays", 90), messages = Days("ConversationDays", 180), events = Days("EventDays", 30), recent = now.AddHours(-1);
+        DateTimeOffset receipts = Days("ReceiptDays", 90), messages = Days("ConversationDays", 180), oldEvents = Days("EventDays", 30), recent = now.AddHours(-1);
         var cleaned = 0;
         // Receipts of decided payments after the retention period, and menu photos nothing uses any more.
         var files = await db.MediaAssets.Where(m => m.DeletedAt == null &&
@@ -121,9 +129,11 @@ public sealed class MaintenanceService(BusinessDbContext db, IServiceScopeFactor
                 break; // Storage is unavailable or not configured; try the rest next time.
             }
         cleaned += await db.ConversationMessages.Where(x => x.Timestamp < messages).ExecuteDeleteAsync(ct);
-        cleaned += await db.WebhookEvents.Where(x => x.ReceivedAt < events && x.State != "Pending" && x.State != "Dead").ExecuteDeleteAsync(ct);
-        cleaned += await db.MetaWebhookEvents.Where(x => x.ReceivedAt < events && x.State != "Pending" && x.State != "Claimed").ExecuteDeleteAsync(ct);
-        cleaned += await db.StaffSessions.Where(x => x.ExpiresAt < events).ExecuteDeleteAsync(ct);
+        cleaned += await db.WebhookEvents.Where(x => x.ReceivedAt < oldEvents && x.State != "Pending" && x.State != "Dead").ExecuteDeleteAsync(ct);
+        cleaned += await db.MetaWebhookEvents.Where(x => x.ReceivedAt < oldEvents && x.State != "Pending" && x.State != "Claimed").ExecuteDeleteAsync(ct);
+        cleaned += await db.OutboxEvents.Where(x => x.ProcessedAt != null && x.CreatedAt < oldEvents).ExecuteDeleteAsync(ct);
+        cleaned += await db.NotificationDeliveries.Where(x => x.CreatedAt < oldEvents && (x.State == DeliveryState.Sent || x.State == DeliveryState.Skipped)).ExecuteDeleteAsync(ct);
+        cleaned += await db.StaffSessions.Where(x => x.ExpiresAt < oldEvents).ExecuteDeleteAsync(ct);
         return cleaned;
     }
 

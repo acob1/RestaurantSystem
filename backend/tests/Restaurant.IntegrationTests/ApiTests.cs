@@ -22,6 +22,7 @@ public sealed class ApiFixture : IAsyncLifetime
     public FakeStorage Storage { get; } = new();
     public FakePaystack Paystack { get; } = new();
     public FakeWhatsApp WhatsApp { get; } = new();
+    public FakeN8n N8n { get; } = new();
     public TestClock Clock { get; } = new();
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public async Task InitializeAsync()
@@ -44,9 +45,13 @@ public sealed class ApiFixture : IAsyncLifetime
                 // The real adapters run; only the network is replaced.
                 services.AddHttpClient<IPaymentGateway, PaystackGateway>().ConfigurePrimaryHttpMessageHandler(() => Paystack);
                 services.AddHttpClient<IWhatsAppMedia, WhatsAppMedia>().ConfigurePrimaryHttpMessageHandler(() => WhatsApp);
+                services.AddHttpClient<NotificationService>().ConfigurePrimaryHttpMessageHandler(() => N8n);
             });
             b.UseSetting("Worker:Enabled", "false"); // Tests run maintenance explicitly.
             b.UseSetting("Paystack:SecretKey", FakePaystack.Key);
+            b.UseSetting("Automation:NotificationsUrl", "http://n8n.test/webhook/notify");
+            b.UseSetting("Automation:StaffAlertsUrl", "http://n8n.test/webhook/staff");
+            b.UseSetting("Automation:MetaBridgeToken", FakeN8n.Token);
             b.UseSetting("Meta:AccessToken", FakeWhatsApp.Token);
             b.UseSetting("Meta:GraphVersion", "v99.0");
             b.UseSetting("Meta:TestMode", "true");

@@ -56,6 +56,9 @@ public sealed class SecurityTests(ApiFixture fixture) : IClassFixture<ApiFixture
     [InlineData("GET", "/api/v1/staff")]
     [InlineData("GET", "/api/v1/audit")]
     [InlineData("GET", "/api/v1/conversations/session/{0}/messages")]
+    [InlineData("POST", "/api/v1/conversations/session/{0}/reply")]
+    [InlineData("POST", "/api/v1/internal/events/{0}/retry")]
+    [InlineData("PUT", "/api/v1/settings")]
     public async Task AutomationTokenHasNoFinancialOrStaffAuthority(string method, string path)
     {
         var response = await fixture.Automation().SendAsync(new HttpRequestMessage(new HttpMethod(method), string.Format(path, Id)) { Content = JsonContent.Create(new { }) });
@@ -72,6 +75,9 @@ public sealed class SecurityTests(ApiFixture fixture) : IClassFixture<ApiFixture
     [InlineData(StaffRoles.Support, "/api/v1/customers", HttpStatusCode.OK)]
     [InlineData(StaffRoles.Manager, "/api/v1/staff", HttpStatusCode.Forbidden)]
     [InlineData(StaffRoles.Kitchen, "/api/v1/orders", HttpStatusCode.OK)]
+    [InlineData(StaffRoles.Kitchen, "/api/v1/reports", HttpStatusCode.Forbidden)]
+    [InlineData(StaffRoles.Finance, "/api/v1/reports", HttpStatusCode.OK)]
+    [InlineData(StaffRoles.Finance, "/api/v1/conversations/handoffs", HttpStatusCode.Forbidden)]
     public async Task RolesLimitAccess(string role, string path, HttpStatusCode expected) =>
         Assert.Equal(expected, (await (await fixture.Staff(role)).GetAsync(path)).StatusCode);
 

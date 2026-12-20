@@ -4,9 +4,6 @@ using Restaurant.Application;
 namespace Restaurant.API.Endpoints;
 
 public sealed record GetOrCreateSessionRequest(string WhatsAppId);
-public sealed record AddMessageRequest(string Direction, string Content, string? Intent, string? ExternalMessageId);
-public sealed record UpdateIntentRequest(string? Intent);
-public sealed record HandoffRequest(string Reason);
 
 public static class CustomerEndpoints
 {
@@ -38,25 +35,24 @@ public static class CustomerEndpoints
             return Results.NoContent();
         });
 
-        var sessions = api.MapGroup("/conversations/session").WithTags("Conversations").RequireAuthorization(Policies.Ordering);
-        sessions.MapPost("/", async (GetOrCreateSessionRequest request, IConversationService service, ICustomerService customerService, CancellationToken ct) =>
+        customers.MapGet("/{id:guid}/conversation", async (Guid id, IConversationService service, CancellationToken ct) =>
+            await service.Latest(id, ct) is { } session ? Results.Ok(session) : Results.NotFound());
+
+        api.MapPost("/conversations/session", async (GetOrCreateSessionRequest request, IConversationService service, ICustomerService customerService, CancellationToken ct) =>
         {
             var customer = await customerService.GetOrCreate(request.WhatsAppId, ct);
             return Results.Ok(new { session = await service.GetOrCreateSession(customer.Id, ct), customer });
-        });
-        sessions.MapGet("/{customerId:guid}", async (Guid customerId, IConversationService service, CancellationToken ct) =>
-            await service.GetActiveSession(customerId, ct) is { } session ? Results.Ok(session) : Results.NotFound());
-        sessions.MapPost("/{sessionId:guid}/messages", async (Guid sessionId, AddMessageRequest request, IConversationService service, CancellationToken ct) =>
-        {
-            var message = await service.AddMessage(sessionId, request.Direction, request.Content, request.Intent, request.ExternalMessageId, ct);
-            return Results.Created($"/api/v1/conversations/session/{sessionId}/messages/{message.Id}", message);
-        });
-        sessions.MapPost("/{sessionId:guid}/intent", (Guid sessionId, UpdateIntentRequest request, IConversationService service, CancellationToken ct) =>
-            service.UpdateIntent(sessionId, request.Intent, ct));
-        sessions.MapPost("/{sessionId:guid}/handoff", (Guid sessionId, HandoffRequest request, IConversationService service, CancellationToken ct) =>
+        }).WithTags("Conversations").RequireAuthorization(Policies.Ordering);
+
+        // Reading and answering chats is a staff permission. The automation service has no access to stored conversations.
+        var chats = api.MapGroup("/conversations").WithTags("Conversations").RequireAuthorization(Policies.Customers);
+        chats.MapGet("/handoffs", (IConversationService service, CancellationToken ct) => service.Handoffs(ct));
+        chats.MapGet("/session/{sessionId:guid}/messages", (Guid sessionId, int? limit, IConversationService service, CancellationToken ct) =>
+            service.GetMessages(sessionId, Math.Clamp(limit ?? 50, 1, 200), ct));
+        chats.MapPost("/session/{sessionId:guid}/handoff", (Guid sessionId, HandoffRequest request, IConversationService service, CancellationToken ct) =>
             service.HandOff(sessionId, request.Reason, ct));
-        // Reading stored conversations is a staff permission; the automation service only writes them.
-        sessions.MapGet("/{sessionId:guid}/messages", (Guid sessionId, int? limit, IConversationService service, CancellationToken ct) =>
-            service.GetMessages(sessionId, Math.Clamp(limit ?? 50, 1, 200), ct)).RequireAuthorization(Policies.Customers);
+        chats.MapPost("/session/{sessionId:guid}/reply", async (Guid sessionId, StaffReplyRequest request, IConversationService service, CancellationToken ct) =>
+            Results.Created((string?)null, await service.Reply(sessionId, request.Text, ct)));
+        chats.MapPost("/session/{sessionId:guid}/resolve", (Guid sessionId, IConversationService service, CancellationToken ct) => service.Resolve(sessionId, ct));
     }
 }

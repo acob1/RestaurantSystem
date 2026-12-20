@@ -1,6 +1,6 @@
 namespace Restaurant.Application;
 
-public sealed record MaintenanceReport(int WebhooksHandled, int PaymentsChecked, int OrdersExpired, int RecordsCleaned);
+public sealed record MaintenanceReport(int WebhooksHandled, int PaymentsChecked, int OrdersExpired, int NotificationsSent, int RecordsCleaned, int NeedsAttention);
 
 public interface IMaintenanceService
 {

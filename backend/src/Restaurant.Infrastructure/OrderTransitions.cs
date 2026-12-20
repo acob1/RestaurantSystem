@@ -25,6 +25,11 @@ public static class OrderTransitions
         db.OrderStatusHistories.Add(new OrderStatusHistory(order.Id, previous, status, reason, actor.Name));
         db.Audit(actor, "order.status", order.Id, "Order", $"{previous} → {status}");
 
+        // A customer who cancels or starts paying in chat already gets a reply there.
+        if (status is not (OrderStatus.AwaitingConfirmation or OrderStatus.Accepted) &&
+            !(actor.Type == "Automation" && status is OrderStatus.Cancelled or OrderStatus.AwaitingPayment) && (previous != OrderStatus.AwaitingConfirmation || status == OrderStatus.Cancelled))
+            db.OutboxEvents.Add(new OutboxEvent(status == OrderStatus.AwaitingPayment ? "payment.rejected" : "order." + status, order.Id, order.CustomerId, reason));
+
         if (status == OrderStatus.Paid)
             await db.InventoryReservations.Where(x => x.OrderId == order.Id && x.State == ReservationState.Reserved)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.State, ReservationState.Committed), ct);

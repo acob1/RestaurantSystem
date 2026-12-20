@@ -1,109 +1,80 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Restaurant.Application;
 using Restaurant.Domain;
 
 namespace Restaurant.Infrastructure;
 
-public sealed class ConversationService(BusinessDbContext db) : IConversationService
+public sealed class ConversationService(BusinessDbContext db, ICurrentActor current) : IConversationService
 {
     public async Task<ConversationSessionDto> GetOrCreateSession(Guid customerId, CancellationToken ct)
     {
-        // Try to find an active or idle session
-        var session = await db.ConversationSessions
-            .Where(x => x.CustomerId == customerId && (x.State == ConversationState.Active || x.State == ConversationState.Idle))
-            .OrderByDescending(x => x.LastMessageAt)
-            .FirstOrDefaultAsync(ct);
-
-        if (session is not null)
-        {
-            if (session.State == ConversationState.Idle)
-            {
-                session.Resume();
-                await db.SaveChangesAsync(ct);
-            }
-            return ToDto(session);
-        }
-
-        // Create new session
-        session = new ConversationSession(customerId);
-        db.ConversationSessions.Add(session);
+        await using var tx = await db.LockCustomer(customerId, ct);
+        var session = await db.ConversationSessions.Where(x => x.CustomerId == customerId && x.State != ConversationState.Closed)
+            .OrderByDescending(x => x.LastMessageAt).FirstOrDefaultAsync(ct);
+        if (session is null) db.ConversationSessions.Add(session = new ConversationSession(customerId));
+        // Nobody is left talking to silence: a chat that went quiet for a day returns to the assistant.
+        else if (session.State == ConversationState.Idle || (session.State == ConversationState.HandedOff && session.LastMessageAt < DateTimeOffset.UtcNow.AddHours(-24))) session.Resume();
+        else session.Touch();
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return ToDto(session);
     }
 
-    public async Task<ConversationSessionDto?> GetActiveSession(Guid customerId, CancellationToken ct)
-    {
-        var session = await db.ConversationSessions.AsNoTracking()
-            .Where(x => x.CustomerId == customerId && x.State == ConversationState.Active)
-            .OrderByDescending(x => x.LastMessageAt)
-            .FirstOrDefaultAsync(ct);
-        return session is null ? null : ToDto(session);
-    }
+    public async Task<ConversationSessionDto?> Latest(Guid customerId, CancellationToken ct) =>
+        await db.ConversationSessions.AsNoTracking().Where(x => x.CustomerId == customerId).OrderByDescending(x => x.LastMessageAt).FirstOrDefaultAsync(ct) is { } session ? ToDto(session) : null;
 
-    public async Task<ConversationSessionDto> UpdateIntent(Guid sessionId, string? intent, CancellationToken ct)
-    {
-        var session = await db.ConversationSessions.SingleOrDefaultAsync(x => x.Id == sessionId, ct)
-            ?? throw new NotFoundException("Session not found.");
-        session.UpdateIntent(intent);
-        await db.SaveChangesAsync(ct);
-        return ToDto(session);
-    }
-
-    public async Task<ConversationSessionDto> LinkCart(Guid sessionId, Guid cartId, CancellationToken ct)
-    {
-        var session = await db.ConversationSessions.SingleOrDefaultAsync(x => x.Id == sessionId, ct)
-            ?? throw new NotFoundException("Session not found.");
-        session.LinkCart(cartId);
-        await db.SaveChangesAsync(ct);
-        return ToDto(session);
-    }
-
-    public async Task<ConversationSessionDto> LinkOrder(Guid sessionId, Guid orderId, CancellationToken ct)
-    {
-        var session = await db.ConversationSessions.SingleOrDefaultAsync(x => x.Id == sessionId, ct)
-            ?? throw new NotFoundException("Session not found.");
-        session.LinkOrder(orderId);
-        await db.SaveChangesAsync(ct);
-        return ToDto(session);
-    }
+    public async Task<IReadOnlyList<HandoffDto>> Handoffs(CancellationToken ct) =>
+        await (from s in db.ConversationSessions.AsNoTracking()
+               join c in db.Customers.AsNoTracking() on s.CustomerId equals c.Id
+               where s.State == ConversationState.HandedOff
+               orderby s.LastMessageAt
+               select new HandoffDto(s.Id, c.Id, c.Name ?? c.WhatsAppId, s.HandoffReason ?? "", s.LastMessageAt,
+                   db.ConversationMessages.Where(m => m.SessionId == s.Id && m.Direction == MessageDirection.Inbound).OrderByDescending(m => m.Timestamp).Select(m => m.Content).FirstOrDefault()))
+            .Take(100).ToListAsync(ct);
 
     public async Task<ConversationSessionDto> HandOff(Guid sessionId, string reason, CancellationToken ct)
     {
-        var session = await db.ConversationSessions.SingleOrDefaultAsync(x => x.Id == sessionId, ct)
-            ?? throw new NotFoundException("Session not found.");
-        session.HandOff(reason);
+        var session = await Find(sessionId, ct);
+        if (session.State != ConversationState.HandedOff)
+        {
+            session.HandOff(reason);
+            db.OutboxEvents.Add(new OutboxEvent("conversation.handoff", null, session.CustomerId, reason));
+            db.Audit(current.Actor, "conversation.handoff", sessionId, "ConversationSession");
+            await db.SaveChangesAsync(ct);
+        }
+        return ToDto(session);
+    }
+
+    public async Task<ConversationSessionDto> Resolve(Guid sessionId, CancellationToken ct)
+    {
+        var session = await Find(sessionId, ct);
+        if (session.State != ConversationState.HandedOff) throw new ConflictException("This chat is not waiting for staff.");
+        session.Resume();
+        db.Audit(current.Actor, "conversation.resolved", sessionId, "ConversationSession");
         await db.SaveChangesAsync(ct);
         return ToDto(session);
     }
 
-    public async Task<ConversationMessageDto> AddMessage(Guid sessionId, string direction, string content, string? intent, string? externalId, CancellationToken ct)
+    public async Task<ConversationMessageDto> Reply(Guid sessionId, string text, CancellationToken ct)
     {
-        var dir = Parse.Name<MessageDirection>(direction, "direction");
-        var message = new ConversationMessage(sessionId, dir, content, intent, externalId);
+        var session = await Find(sessionId, ct);
+        if (session.State != ConversationState.HandedOff) throw new ConflictException("Take over the chat before replying.");
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 1000) throw new BusinessRuleException("A reply must contain 1–1000 characters.");
+        var message = new ConversationMessage(sessionId, MessageDirection.Outbound, text.Trim(), "staff_reply");
         db.ConversationMessages.Add(message);
-
-        // Update session last message time
-        var session = await db.ConversationSessions.SingleOrDefaultAsync(x => x.Id == sessionId, ct);
-        if (session is not null)
-        {
-            session.UpdateIntent(intent);
-        }
-
+        db.NotificationDeliveries.Add(new NotificationDelivery(null, session.CustomerId, DeliveryAudience.Customer, "staff.reply", text.Trim()));
+        session.Touch();
+        db.Audit(current.Actor, "conversation.reply", sessionId, "ConversationSession");
         await db.SaveChangesAsync(ct);
-        return new ConversationMessageDto(message.Id, message.Direction.ToString(), message.Content, message.Intent, message.Timestamp);
+        return Map.Compile()(message);
     }
 
-    public async Task<IReadOnlyList<ConversationMessageDto>> GetMessages(Guid sessionId, int limit, CancellationToken ct)
-    {
-        return await db.ConversationMessages.AsNoTracking()
-            .Where(x => x.SessionId == sessionId)
-            .OrderByDescending(x => x.Timestamp)
-            .Take(limit)
-            .Select(x => new ConversationMessageDto(x.Id, x.Direction.ToString(), x.Content, x.Intent, x.Timestamp))
-            .ToListAsync(ct);
-    }
+    public async Task<IReadOnlyList<ConversationMessageDto>> GetMessages(Guid sessionId, int limit, CancellationToken ct) =>
+        (await db.ConversationMessages.AsNoTracking().Where(x => x.SessionId == sessionId).OrderByDescending(x => x.Timestamp).Take(limit).Select(Map).ToListAsync(ct)).AsEnumerable().Reverse().ToList();
 
-    private static ConversationSessionDto ToDto(ConversationSession s) => new(
-        s.Id, s.CustomerId, s.State.ToString(), s.CurrentIntent, s.ActiveCartId, s.ActiveOrderId, s.StartedAt, s.LastMessageAt
-    );
+    private async Task<ConversationSession> Find(Guid id, CancellationToken ct) =>
+        await db.ConversationSessions.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Conversation not found.");
+    private static readonly Expression<Func<ConversationMessage, ConversationMessageDto>> Map = x => new(x.Id, x.Direction.ToString(), x.Content, x.Intent, x.Timestamp);
+    private static ConversationSessionDto ToDto(ConversationSession s) => new(s.Id, s.CustomerId, s.State.ToString(), s.ActiveOrderId, s.StartedAt, s.LastMessageAt);
 }

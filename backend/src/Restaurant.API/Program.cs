@@ -53,6 +53,8 @@ app.Use(async (ctx, next) => {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
     ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
     await next(ctx);
+    // Any change may have saved news to announce. Waking the worker here keeps every endpoint free of that concern.
+    if (!HttpMethods.IsGet(ctx.Request.Method) && ctx.Response.StatusCode < 300) ctx.RequestServices.GetRequiredService<MaintenanceSignal>().Wake();
 });
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = x => x.Tags.Contains("ready") }).AllowAnonymous();
@@ -65,6 +67,7 @@ api.MapPayments();
 api.MapMetaWebhook();
 api.MapPaystackWebhook();
 api.MapCatalog();
+api.MapOperations();
 if (args.Contains("--create-owner")) {
     // One-shot bootstrap: the password comes from the environment and is never logged or defaulted.
     using var scope = app.Services.CreateScope();
