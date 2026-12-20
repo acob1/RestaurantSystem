@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore;
 using Restaurant.Domain;
 namespace Restaurant.Infrastructure;
@@ -26,6 +28,11 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
     public DbSet<StaffSession> StaffSessions => Set<StaffSession>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
+    public DbSet<RestaurantSettings> RestaurantSettings => Set<RestaurantSettings>();
+    public DbSet<Promotion> Promotions => Set<Promotion>();
+    public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
+    public DbSet<InventoryReservation> InventoryReservations => Set<InventoryReservation>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         // Restaurant
@@ -47,8 +54,59 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
             b.HasKey(x => x.Id); b.Property(x => x.Name).HasMaxLength(160).IsRequired();
             b.Property(x => x.Description).HasMaxLength(2000).IsRequired();
             b.HasOne<MenuCategory>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
-            b.HasIndex(x => new { x.CategoryId, x.Name }).IsUnique();
+            b.HasIndex(x => new { x.CategoryId, x.Name }).IsUnique().HasFilter("NOT \"Archived\"");
             b.Property<uint>("Version").IsRowVersion();
+            b.Property(x => x.Allergens).HasMaxLength(500);
+            b.ToTable(t => t.HasCheckConstraint("CK_MenuItems_StockQuantity", "\"StockQuantity\" IS NULL OR \"StockQuantity\" >= 0"));
+            b.HasOne<MediaAsset>().WithMany().HasForeignKey(x => x.ImageAssetId).OnDelete(DeleteBehavior.SetNull);
+            b.HasMany(x => x.Variants).WithOne().HasForeignKey(x => x.MenuItemId).OnDelete(DeleteBehavior.Cascade);
+            b.HasMany(x => x.Addons).WithOne().HasForeignKey(x => x.MenuItemId).OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(x => x.Variants).UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(x => x.Addons).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        model.Entity<MenuVariant>(b => {
+            b.ToTable("MenuVariants", t => t.HasCheckConstraint("CK_MenuVariants_PriceMinor", "\"PriceMinor\" > 0")); b.HasKey(x => x.Id);
+            b.Property(x => x.Name).HasMaxLength(60).IsRequired();
+            b.HasIndex(x => x.MenuItemId);
+        });
+        model.Entity<MenuAddon>(b => {
+            b.ToTable("MenuAddons", t => t.HasCheckConstraint("CK_MenuAddons_PriceMinor", "\"PriceMinor\" >= 0")); b.HasKey(x => x.Id);
+            b.Property(x => x.Name).HasMaxLength(60).IsRequired();
+            b.HasIndex(x => x.MenuItemId);
+        });
+        model.Entity<Promotion>(b => {
+            b.ToTable("Promotions"); b.HasKey(x => x.Id);
+            b.Property(x => x.Name).HasMaxLength(100).IsRequired();
+        });
+        model.Entity<MediaAsset>(b => {
+            b.ToTable("MediaAssets"); b.HasKey(x => x.Id);
+            b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            b.Property(x => x.PublicId).HasMaxLength(200).IsRequired();
+            b.Property(x => x.AssetId).HasMaxLength(200).IsRequired();
+            b.Property(x => x.ResourceType).HasMaxLength(20).IsRequired();
+            b.Property(x => x.DeliveryType).HasMaxLength(20).IsRequired();
+            b.Property(x => x.Format).HasMaxLength(10).IsRequired();
+            b.Property(x => x.Sha256).HasMaxLength(64).IsRequired();
+            b.Property(x => x.PublicUrl).HasMaxLength(500);
+            b.HasIndex(x => x.PublicId).IsUnique();
+            b.HasIndex(x => x.Sha256);
+        });
+        model.Entity<RestaurantSettings>(b => {
+            b.ToTable("RestaurantSettings"); b.HasKey(x => x.Id);
+            b.Property(x => x.PickupAddress).HasMaxLength(300).IsRequired();
+            foreach (var name in new[] { "BankName", "BankAccountNumber", "BankAccountName", "MoMoNumber", "MoMoName" }) b.Property<string>(name).HasMaxLength(100).IsRequired();
+            b.Property(x => x.OpeningHours).HasColumnType("jsonb").HasConversion(
+                x => JsonSerializer.Serialize(x, JsonSerializerOptions.Default), x => JsonSerializer.Deserialize<List<DayHours>>(x, JsonSerializerOptions.Default)!,
+                new ValueComparer<IReadOnlyList<DayHours>>((a, c) => a!.SequenceEqual(c!), x => x.Aggregate(0, (hash, day) => HashCode.Combine(hash, day)), x => x.ToList()));
+            b.Property<uint>("Version").IsRowVersion();
+        });
+        model.Entity<OrderNumberCounter>(b => { b.ToTable("OrderNumberCounters"); b.HasKey(x => x.Day); });
+        model.Entity<InventoryReservation>(b => {
+            b.ToTable("InventoryReservations", t => t.HasCheckConstraint("CK_InventoryReservations_Quantity", "\"Quantity\" > 0")); b.HasKey(x => x.Id);
+            b.Property(x => x.State).HasConversion<string>().HasMaxLength(20).IsRequired();
+            b.HasOne<Order>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<MenuItem>().WithMany().HasForeignKey(x => x.MenuItemId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.OrderId, x.MenuItemId }).IsUnique();
         });
 
         // Meta Webhook
@@ -91,6 +149,7 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
             b.ToTable("CartItems"); b.HasKey(x => x.Id);
             b.Property(x => x.Name).HasMaxLength(160).IsRequired();
             b.Property(x => x.Instructions).HasMaxLength(500);
+            b.Property(x => x.Options).HasMaxLength(2000);
             b.HasOne<MenuItem>().WithMany().HasForeignKey(x => x.MenuItemId).OnDelete(DeleteBehavior.Restrict);
             b.Ignore(x => x.LineTotalMinor);
         });
@@ -104,6 +163,7 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
             b.Property(x => x.DeliveryAddress).HasMaxLength(500);
             b.Property(x => x.DeliveryLandmark).HasMaxLength(200);
             b.Property(x => x.Notes).HasMaxLength(1000);
+            b.Property(x => x.PromotionName).HasMaxLength(100);
             b.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.OrderNumber).IsUnique();
             b.HasIndex(x => x.CustomerId);
@@ -117,6 +177,7 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
             b.ToTable("OrderItems"); b.HasKey(x => x.Id);
             b.Property(x => x.Name).HasMaxLength(160).IsRequired();
             b.Property(x => x.Instructions).HasMaxLength(500);
+            b.Property(x => x.Options).HasMaxLength(2000);
             b.HasOne<MenuItem>().WithMany().HasForeignKey(x => x.MenuItemId).OnDelete(DeleteBehavior.Restrict);
             b.Ignore(x => x.LineTotalMinor);
         });

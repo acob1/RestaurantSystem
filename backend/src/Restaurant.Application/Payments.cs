@@ -57,14 +57,6 @@ public sealed record PaymentReviewDto(
 
 public sealed record ReviewPaymentRequest(bool Approved, string? Notes);
 
-// Cloudinary service for uploading payment screenshots
-public sealed record CloudinaryUploadResult(string PublicId, string AssetId, string SecureUrl);
-
-public interface ICloudinaryService
-{
-    Task<CloudinaryUploadResult> UploadImageAsync(string base64Image, string folder, string? fileName = null, CancellationToken ct = default);
-}
-
 public interface IPaymentService
 {
     Task<PaymentInitializedDto> Initialize(InitializePaymentRequest request, CancellationToken ct);
@@ -73,7 +65,6 @@ public interface IPaymentService
     Task<IReadOnlyList<PaymentAttemptDto>> GetByOrder(Guid orderId, CancellationToken ct);
     Task MarkVerified(string reference, string externalReference, CancellationToken ct);
     Task MarkFailed(string reference, string reason, CancellationToken ct);
-    PaymentDetailsDto GetPaymentDetails();
     Task<PaymentEvidenceDto> UploadEvidence(UploadEvidenceRequest request, CancellationToken ct);
     Task<IReadOnlyList<PaymentReviewDto>> GetPendingReviews(CancellationToken ct);
     Task<PaymentReviewDto?> GetReviewById(Guid reviewId, CancellationToken ct);

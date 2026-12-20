@@ -1,12 +1,10 @@
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Restaurant.Application;
 using Restaurant.Domain;
 
 namespace Restaurant.Infrastructure;
 
-public sealed class PaymentService(BusinessDbContext db, IConfiguration config, ICloudinaryService cloudinary, ICurrentActor current) : IPaymentService
+public sealed class PaymentService(BusinessDbContext db, IMediaStorage storage, ICurrentActor current) : IPaymentService
 {
     public async Task<PaymentInitializedDto> Initialize(InitializePaymentRequest request, CancellationToken ct)
     {
@@ -99,17 +97,6 @@ public sealed class PaymentService(BusinessDbContext db, IConfiguration config, 
         x.AmountMinor, x.Currency, x.CheckoutUrl, x.CreatedAt, x.ExpiresAt, x.VerifiedAt
     );
 
-    public PaymentDetailsDto GetPaymentDetails()
-    {
-        return new PaymentDetailsDto(
-            config["Payments:BankName"] ?? "",
-            config["Payments:BankAccountNumber"] ?? "",
-            config["Payments:BankAccountName"] ?? "",
-            config["Payments:MoMoNumber"] ?? "",
-            config["Payments:MoMoName"] ?? ""
-        );
-    }
-
     public async Task<PaymentEvidenceDto> UploadEvidence(UploadEvidenceRequest request, CancellationToken ct)
     {
         var payment = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == request.PaymentAttemptId, ct)
@@ -118,28 +105,16 @@ public sealed class PaymentService(BusinessDbContext db, IConfiguration config, 
         if (payment.Status == PaymentStatus.Verified)
             throw new BusinessRuleException("Payment is already verified.");
 
-        // Upload to Cloudinary
-        var uploadResult = await cloudinary.UploadImageAsync(
-            request.Base64Image,
-            "payment-evidence",
-            request.FileName,
-            ct
-        );
-
-        // Compute hash for duplicate detection
-        var base64Data = request.Base64Image.Contains(',')
-            ? request.Base64Image.Split(',')[1]
-            : request.Base64Image;
-        var bytes = Convert.FromBase64String(base64Data);
-        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        var file = ImageFile.FromBase64(request.Base64Image);
+        var stored = await storage.StoreReceipt(file.Bytes, file.Format, ct);
 
         // Create evidence record
         var evidence = new PaymentEvidence(
             request.PaymentAttemptId,
-            uploadResult.PublicId,
-            uploadResult.AssetId,
-            uploadResult.SecureUrl,
-            hash
+            stored.PublicId,
+            stored.AssetId,
+            "",
+            file.Sha256
         );
         db.PaymentEvidences.Add(evidence);
 

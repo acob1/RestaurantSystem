@@ -4,50 +4,76 @@ using Restaurant.Domain;
 
 namespace Restaurant.Infrastructure;
 
-public sealed class OrderService(BusinessDbContext db, ICurrentActor current) : IOrderService
+public sealed class OrderService(BusinessDbContext db, ICurrentActor current, TimeProvider time) : IOrderService
 {
-    private static readonly long DeliveryFeeMinor = 1500; // 15 GHS flat delivery fee
-
     public async Task<OrderDto> Checkout(Guid customerId, CheckoutRequest request, CancellationToken ct)
     {
-        var cart = await db.Carts.Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct)
-            ?? throw new NotFoundException("Cart not found.");
-        if (cart.Items.Count == 0)
-            throw new BusinessRuleException("Cart is empty.");
-
         var fulfillment = Parse.Name<FulfillmentType>(request.Fulfillment, "fulfillment");
-        var orderNumber = GenerateOrderNumber();
-
-        var order = new Order(customerId, orderNumber, fulfillment);
-        foreach (var item in cart.Items)
-        {
-            order.AddItem(item.MenuItemId, item.Name, item.UnitPriceMinor, item.Quantity, item.Instructions);
-        }
-
+        var settings = await db.CurrentSettings(ct);
+        var zone = await db.Restaurants.AsNoTracking().Select(x => x.TimeZone).FirstOrDefaultAsync(ct) ?? "Africa/Accra";
+        var localNow = LocalTime.Now(time, zone);
+        if (settings.OrderingPaused) throw new BusinessRuleException("Ordering is paused at the moment. Please try again later.");
+        if (!settings.IsOpen(localNow)) throw new BusinessRuleException("The restaurant is closed right now.");
         if (fulfillment == FulfillmentType.Delivery)
         {
-            if (string.IsNullOrWhiteSpace(request.DeliveryAddress))
-                throw new BusinessRuleException("Delivery address is required.");
-            order.SetDeliveryDetails(request.DeliveryAddress!, request.DeliveryLandmark, DeliveryFeeMinor);
+            if (!settings.DeliveryEnabled) throw new BusinessRuleException("Delivery is not available right now. Please choose pickup.");
+            if (string.IsNullOrWhiteSpace(request.DeliveryAddress)) throw new BusinessRuleException("Delivery address is required.");
         }
 
-        if (request.Notes is not null)
-            order.SetNotes(request.Notes);
+        await using var tx = await db.LockCustomer(customerId, ct);
+        var cart = await db.Carts.Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct) ?? throw new NotFoundException("Cart not found.");
+        if (cart.Items.Count == 0) throw new BusinessRuleException("Cart is empty.");
 
+        var ids = cart.Items.Select(x => x.MenuItemId).Distinct().ToList();
+        var menu = await db.MenuItems.AsNoTracking().Include(x => x.Variants).Include(x => x.Addons).Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var oldSubtotal = cart.SubtotalMinor;
+        foreach (var item in cart.Items)
+        {
+            var price = menu[item.MenuItemId].Price(item.VariantId, item.AddonIds);
+            item.Reprice(price.UnitPriceMinor, price.Label);
+        }
+        if (cart.SubtotalMinor != oldSubtotal)
+        {
+            // Never charge an amount the customer has not seen: save the new prices and ask them to confirm.
+            await db.SaveChangesAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
+            throw new ConflictException($"Menu prices changed. Your new subtotal is GHS {cart.SubtotalMinor / 100m:0.00}. Please check your cart and confirm again.");
+        }
+
+        var order = new Order(customerId, await NextOrderNumber(DateOnly.FromDateTime(localNow), ct), fulfillment);
+        foreach (var item in cart.Items) order.AddItem(item.MenuItemId, item.Name, item.UnitPriceMinor, item.Quantity, item.Instructions, item.Options);
+        if (fulfillment == FulfillmentType.Delivery) order.SetDeliveryDetails(request.DeliveryAddress!, request.DeliveryLandmark, settings.DeliveryFeeMinor);
+        var now = time.GetUtcNow();
+        var best = (await db.Promotions.AsNoTracking().Where(x => x.Active && x.StartsAt <= now && x.EndsAt > now).ToListAsync(ct))
+            .Select(x => (x.Name, Discount: x.DiscountFor(order.SubtotalMinor, now))).OrderByDescending(x => x.Discount).FirstOrDefault();
+        if (best.Discount > 0) order.ApplyDiscount(best.Discount, best.Name);
+        order.SetNotes(request.Notes);
         order.TransitionTo(OrderStatus.AwaitingConfirmation);
-
         db.Orders.Add(order);
+        db.OrderStatusHistories.Add(new OrderStatusHistory(order.Id, OrderStatus.Draft, OrderStatus.AwaitingConfirmation, null, current.Actor.Name));
 
-        // Record status history
-        var history = new OrderStatusHistory(order.Id, OrderStatus.Draft, OrderStatus.AwaitingConfirmation, null, current.Actor.Name);
-        db.OrderStatusHistories.Add(history);
-
-        // Clear the cart
+        // Ordered by id so two checkouts sharing dishes always lock stock rows in the same sequence.
+        foreach (var line in cart.Items.GroupBy(x => x.MenuItemId).Select(g => (Id: g.Key, Quantity: g.Sum(x => x.Quantity))).OrderBy(x => x.Id))
+        {
+            if (menu[line.Id].StockQuantity is null) continue;
+            var reserved = await db.MenuItems.Where(x => x.Id == line.Id && x.StockQuantity >= line.Quantity)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.StockQuantity, x => x.StockQuantity - line.Quantity), ct);
+            if (reserved != 1) throw new BusinessRuleException($"There is not enough {menu[line.Id].Name} left for that quantity.");
+            db.InventoryReservations.Add(new InventoryReservation(order.Id, line.Id, line.Quantity));
+        }
         cart.Clear();
-
         await db.SaveChangesAsync(ct);
-
+        if (tx is not null) await tx.CommitAsync(ct);
         return ToDto(order);
+    }
+
+    private async Task<string> NextOrderNumber(DateOnly day, CancellationToken ct)
+    {
+        var next = (await db.Database.SqlQuery<int>($"""
+            INSERT INTO "OrderNumberCounters" ("Day", "Last") VALUES ({day}, 1)
+            ON CONFLICT ("Day") DO UPDATE SET "Last" = "OrderNumberCounters"."Last" + 1 RETURNING "Last" AS "Value"
+            """).ToListAsync(ct)).Single();
+        return $"RST-{day:yyyyMMdd}-{next:0000}";
     }
 
     public async Task<OrderDto?> GetById(Guid id, CancellationToken ct)
@@ -106,20 +132,12 @@ public sealed class OrderService(BusinessDbContext db, ICurrentActor current) : 
 
     private async Task<OrderDto> Transition(Guid id, OrderStatus status, string? reason, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var order = await db.Orders.Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Order not found.");
-        var previous = order.Status;
-        order.TransitionTo(status);
-        db.OrderStatusHistories.Add(new OrderStatusHistory(order.Id, previous, status, reason, current.Actor.Name));
-        db.Audit(current.Actor, "order.status", order.Id, "Order", $"{previous} → {status}");
+        await db.Move(order, status, reason, current.Actor, ct);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return ToDto(order);
-    }
-
-    public string GenerateOrderNumber()
-    {
-        var date = DateTime.UtcNow.ToString("yyyyMMdd");
-        var random = Random.Shared.Next(1000, 9999);
-        return $"RST-{date}-{random}";
     }
 
     private static OrderDto ToDto(Order order) => new(
@@ -134,10 +152,11 @@ public sealed class OrderService(BusinessDbContext db, ICurrentActor current) : 
         order.DeliveryFeeMinor,
         order.DiscountMinor,
         order.TotalMinor,
-        order.Items.Select(i => new Application.OrderItemDto(i.Id, i.MenuItemId, i.Name, i.UnitPriceMinor, i.Quantity, i.Instructions, i.LineTotalMinor)).ToList(),
+        order.Items.Select(i => new Application.OrderItemDto(i.Id, i.MenuItemId, i.Name, i.UnitPriceMinor, i.Quantity, i.Instructions, i.LineTotalMinor, i.Options)).ToList(),
         order.CreatedAt,
         order.PaidAt,
         order.CompletedAt,
-        order.Notes
+        order.Notes,
+        order.PromotionName
     );
 }

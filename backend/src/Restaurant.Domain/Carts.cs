@@ -14,24 +14,29 @@ public sealed class Cart
         if (customerId == Guid.Empty) throw new ArgumentException("Customer is required.");
         CustomerId = customerId;
     }
-    public CartItem AddItem(Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions = null)
+    public CartItem AddItem(Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions = null,
+        Guid? variantId = null, IReadOnlyCollection<Guid>? addonIds = null, string? options = null)
     {
         if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be 1–50.");
-        var existing = _items.FirstOrDefault(x => x.MenuItemId == menuItemId && x.Instructions == instructions);
+        instructions = string.IsNullOrWhiteSpace(instructions) ? null : instructions.Trim();
+        var addons = (addonIds ?? []).Distinct().Order().ToList();
+        var existing = _items.FirstOrDefault(x => x.MenuItemId == menuItemId && x.Instructions == instructions && x.VariantId == variantId && x.AddonIds.SequenceEqual(addons));
         if (existing is not null)
         {
             existing.SetQuantity(existing.Quantity + quantity);
+            existing.Reprice(unitPriceMinor, options);
             UpdatedAt = DateTimeOffset.UtcNow;
             return existing;
         }
-        var item = new CartItem(Id, menuItemId, name, unitPriceMinor, quantity, instructions);
+        if (_items.Count >= 50) throw new BusinessRuleException("The cart already has 50 different items.");
+        var item = new CartItem(Id, menuItemId, name, unitPriceMinor, quantity, instructions, variantId, addons, options);
         _items.Add(item);
         UpdatedAt = DateTimeOffset.UtcNow;
         return item;
     }
     public void UpdateItemQuantity(Guid itemId, int quantity)
     {
-        var item = _items.FirstOrDefault(x => x.Id == itemId) ?? throw new NotFoundException("Item not found.");
+        var item = _items.FirstOrDefault(x => x.Id == itemId) ?? throw new NotFoundException("Cart item not found.");
         if (quantity < 1)
         {
             _items.Remove(item);
@@ -68,22 +73,27 @@ public sealed class CartItem
     public long UnitPriceMinor { get; private set; }
     public int Quantity { get; private set; }
     public string? Instructions { get; private set; }
+    public Guid? VariantId { get; private set; }
+    public List<Guid> AddonIds { get; private set; } = [];
+    public string? Options { get; private set; }
     public long LineTotalMinor => UnitPriceMinor * Quantity;
     private CartItem() { }
-    public CartItem(Guid cartId, Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions)
+    public CartItem(Guid cartId, Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions,
+        Guid? variantId, List<Guid> addonIds, string? options)
     {
         if (cartId == Guid.Empty) throw new ArgumentException("Cart is required.");
         if (menuItemId == Guid.Empty) throw new ArgumentException("Menu item is required.");
         if (string.IsNullOrWhiteSpace(name) || name.Length > 160) throw new ArgumentException("Name must be 1–160 characters.");
         if (unitPriceMinor <= 0) throw new ArgumentOutOfRangeException(nameof(unitPriceMinor));
-        if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity));
+        if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be 1–50.");
         if (instructions?.Length > 500) throw new ArgumentException("Instructions too long.");
         CartId = cartId; MenuItemId = menuItemId; Name = name; UnitPriceMinor = unitPriceMinor; Quantity = quantity;
-        Instructions = instructions?.Trim();
+        Instructions = instructions; VariantId = variantId; AddonIds = addonIds; Options = options;
     }
+    public void Reprice(long unitPriceMinor, string? options) { UnitPriceMinor = unitPriceMinor; Options = options; }
     public void SetQuantity(int quantity)
     {
-        if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity));
+        if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be 1–50.");
         Quantity = quantity;
     }
 }

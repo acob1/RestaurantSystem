@@ -21,7 +21,7 @@ public sealed class SecurityTests(ApiFixture fixture) : IClassFixture<ApiFixture
 
     [Fact]
     public void OnlyTheIntendedEndpointsArePublic() => Assert.Equal(
-        new[] { "GET /api/v1/menu/categories", "GET /api/v1/menu/items", "GET /api/v1/restaurant", "GET /api/v1/system/status",
+        new[] { "GET /api/v1/menu/categories", "GET /api/v1/menu/items", $"GET /api/v1/menu/items/{Id}", "GET /api/v1/restaurant", "GET /api/v1/system/status",
             "GET /api/v1/webhooks/whatsapp", "GET /health/live", "GET /health/ready", "POST /api/v1/auth/login", "POST /api/v1/webhooks/whatsapp" },
         Endpoints().Where(x => x.Public).Select(x => $"{x.Method} {x.Path}").Order(StringComparer.Ordinal));
 

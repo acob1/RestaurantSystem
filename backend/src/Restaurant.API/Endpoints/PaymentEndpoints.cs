@@ -9,7 +9,7 @@ public static class PaymentEndpoints
     {
         var payments = api.MapGroup("/payments").WithTags("Payments").RequireAuthorization(Policies.Ordering);
         payments.MapPost("/initialize", (InitializePaymentRequest request, IPaymentService service, CancellationToken ct) => service.Initialize(request, ct));
-        payments.MapGet("/details", (IPaymentService service) => service.GetPaymentDetails());
+        payments.MapGet("/details", (ISettingsService service, CancellationToken ct) => service.PaymentDetails(ct));
         payments.MapPost("/evidence", async (UploadEvidenceRequest request, IPaymentService service, CancellationToken ct) =>
         {
             var evidence = await service.UploadEvidence(request, ct);

@@ -11,8 +11,8 @@ public sealed class Customer
     private Customer() { }
     public Customer(string whatsAppId)
     {
-        if (string.IsNullOrWhiteSpace(whatsAppId) || whatsAppId.Length > 32)
-            throw new ArgumentException("WhatsApp ID must contain 1–32 characters.", nameof(whatsAppId));
+        if (whatsAppId is not { Length: >= 8 and <= 15 } || !whatsAppId.All(char.IsAsciiDigit))
+            throw new ArgumentException("WhatsApp ID must contain 8–15 digits.", nameof(whatsAppId));
         WhatsAppId = whatsAppId;
     }
     public void UpdateProfile(string? name, string? phone)

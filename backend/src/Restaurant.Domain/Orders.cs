@@ -36,6 +36,7 @@ public sealed class Order
     public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? PaidAt { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
+    public string? PromotionName { get; private set; }
     public string? Notes { get; private set; }
     private readonly List<OrderItem> _items = [];
     public IReadOnlyList<OrderItem> Items => _items;
@@ -51,10 +52,10 @@ public sealed class Order
         Fulfillment = fulfillment;
     }
 
-    public OrderItem AddItem(Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions = null)
+    public OrderItem AddItem(Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions = null, string? options = null)
     {
         if (Status != OrderStatus.Draft) throw new BusinessRuleException("Cannot modify finalized order.");
-        var item = new OrderItem(Id, menuItemId, name, unitPriceMinor, quantity, instructions);
+        var item = new OrderItem(Id, menuItemId, name, unitPriceMinor, quantity, instructions, options);
         _items.Add(item);
         RecalculateTotals();
         return item;
@@ -70,8 +71,9 @@ public sealed class Order
         RecalculateTotals();
     }
 
-    public void ApplyDiscount(long discountMinor)
+    public void ApplyDiscount(long discountMinor, string promotionName)
     {
+        PromotionName = promotionName;
         if (discountMinor < 0 || discountMinor > SubtotalMinor) throw new ArgumentOutOfRangeException(nameof(discountMinor));
         DiscountMinor = discountMinor;
         RecalculateTotals();
@@ -135,9 +137,10 @@ public sealed class OrderItem
     public long UnitPriceMinor { get; private set; }
     public int Quantity { get; private set; }
     public string? Instructions { get; private set; }
+    public string? Options { get; private set; }
     public long LineTotalMinor => UnitPriceMinor * Quantity;
     private OrderItem() { }
-    public OrderItem(Guid orderId, Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions)
+    public OrderItem(Guid orderId, Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions, string? options)
     {
         if (orderId == Guid.Empty) throw new ArgumentException("Order is required.");
         if (menuItemId == Guid.Empty) throw new ArgumentException("Menu item is required.");
@@ -146,7 +149,7 @@ public sealed class OrderItem
         if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity));
         if (instructions?.Length > 500) throw new ArgumentException("Instructions too long.");
         OrderId = orderId; MenuItemId = menuItemId; Name = name; UnitPriceMinor = unitPriceMinor; Quantity = quantity;
-        Instructions = instructions?.Trim();
+        Instructions = instructions?.Trim(); Options = options;
     }
 }
 

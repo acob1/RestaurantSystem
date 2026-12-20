@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Restaurant.Application;
 
@@ -22,11 +23,14 @@ public static class DependencyInjection
         services.AddScoped<ICatalogQueries, CatalogQueries>();
 
         // Infrastructure services
-        services.AddSingleton<ICloudinaryService, CloudinaryService>();
+        services.AddSingleton<IMediaStorage, CloudinaryStorage>();
+        services.TryAddSingleton(TimeProvider.System);
 
         // Business services
         services.AddScoped<IStaffService, StaffService>();
         services.AddScoped<ICustomerService, CustomerService>();
+        services.AddScoped<IMenuService, MenuService>();
+        services.AddScoped<ISettingsService, SettingsService>();
         services.AddScoped<ICartService, CartService>();
         services.AddScoped<IOrderService, OrderService>();
         services.AddScoped<IPaymentService, PaymentService>();

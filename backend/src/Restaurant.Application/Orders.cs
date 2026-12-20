@@ -16,10 +16,11 @@ public sealed record OrderDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? PaidAt,
     DateTimeOffset? CompletedAt,
-    string? Notes
+    string? Notes,
+    string? PromotionName
 );
 
-public sealed record OrderItemDto(Guid Id, Guid MenuItemId, string Name, long UnitPriceMinor, int Quantity, string? Instructions, long LineTotalMinor);
+public sealed record OrderItemDto(Guid Id, Guid MenuItemId, string Name, long UnitPriceMinor, int Quantity, string? Instructions, long LineTotalMinor, string? Options);
 public sealed record OrderSummaryDto(Guid Id, string OrderNumber, string Status, long TotalMinor, DateTimeOffset CreatedAt, int ItemCount, string Fulfillment, string Customer);
 public sealed record OrderHistoryDto(string From, string To, string? Reason, string? ChangedBy, DateTimeOffset ChangedAt);
 

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +19,8 @@ public sealed class ApiFixture : IAsyncLifetime
     public const string ServiceToken = "integration-service-token-0123456789";
     public const string Password = "correct-horse-battery";
     private PostgreSqlContainer? container;
+    public FakeStorage Storage { get; } = new();
+    public TestClock Clock { get; } = new();
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public async Task InitializeAsync()
     {
@@ -33,6 +36,10 @@ public sealed class ApiFixture : IAsyncLifetime
             b.UseSetting("ConnectionStrings:DefaultConnection", connection);
             b.UseSetting("Automation:SharedSecret", ServiceToken);
             foreach (var limit in new[] { "Login", "Anonymous", "User", "Webhook" }) b.UseSetting($"RateLimits:{limit}PerMinute", "100000");
+            b.ConfigureTestServices(services => {
+                services.AddSingleton<IMediaStorage>(Storage);
+                services.AddSingleton<TimeProvider>(Clock);
+            });
             b.UseSetting("Meta:TestMode", "true");
             b.UseSetting("Meta:VerifyToken", "integration-test-verify-token");
             b.UseSetting("Meta:AppSecret", "integration-test-app-secret");

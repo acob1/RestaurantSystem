@@ -1,99 +1,69 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Restaurant.Application;
 using Restaurant.Domain;
 
 namespace Restaurant.Infrastructure;
 
-public sealed class CartService(BusinessDbContext db, ICatalogQueries catalog) : ICartService
+public sealed class CartService(BusinessDbContext db) : ICartService
 {
-    public async Task<CartDto> GetOrCreateCart(Guid customerId, CancellationToken ct)
-    {
-        var cart = await db.Carts.Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct);
-        if (cart is null)
-        {
-            cart = new Cart(customerId);
-            db.Carts.Add(cart);
-            await db.SaveChangesAsync(ct);
-        }
-        return ToDto(cart);
-    }
-
-    public async Task<CartDto?> GetCartByCustomerId(Guid customerId, CancellationToken ct)
-    {
-        var cart = await db.Carts.AsNoTracking().Include(x => x.Items)
-            .SingleOrDefaultAsync(x => x.CustomerId == customerId, ct);
-        return cart is null ? null : ToDto(cart);
-    }
+    public async Task<CartDto?> GetCartByCustomerId(Guid customerId, CancellationToken ct) =>
+        await db.Carts.AsNoTracking().Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct) is { } cart ? ToDto(cart) : null;
 
     public async Task<CartItemDto> AddItem(Guid customerId, AddToCartRequest request, CancellationToken ct)
     {
-        var menuItem = await catalog.ItemById(request.MenuItemId, ct)
+        await using var tx = await db.LockCustomer(customerId, ct);
+        var menuItem = await db.MenuItems.AsNoTracking().Include(x => x.Variants).Include(x => x.Addons).SingleOrDefaultAsync(x => x.Id == request.MenuItemId && !x.Archived, ct)
             ?? throw new NotFoundException("Menu item not found.");
-        if (!menuItem.Available)
-            throw new BusinessRuleException("Menu item is not available.");
-
+        var price = menuItem.Price(request.VariantId, request.AddonIds ?? []);
         var cart = await db.Carts.Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct);
-
-        if (cart is null)
-        {
-            // New cart - create and add via domain method
-            cart = new Cart(customerId);
-            db.Carts.Add(cart);
-            var item = cart.AddItem(request.MenuItemId, menuItem.Name, menuItem.PriceMinor, request.Quantity, request.Instructions);
-            await db.SaveChangesAsync(ct);
-            return new CartItemDto(item.Id, item.MenuItemId, item.Name, item.UnitPriceMinor, item.Quantity, item.Instructions, item.LineTotalMinor);
-        }
-
-        // Existing cart - check for existing item with same menu item and instructions
-        var existing = cart.Items.FirstOrDefault(x => x.MenuItemId == request.MenuItemId && x.Instructions == request.Instructions);
-        if (existing is not null)
-        {
-            // Update existing item quantity
-            cart.UpdateItemQuantity(existing.Id, existing.Quantity + request.Quantity);
-            await db.SaveChangesAsync(ct);
-            return new CartItemDto(existing.Id, existing.MenuItemId, existing.Name, existing.UnitPriceMinor, existing.Quantity + request.Quantity, existing.Instructions, existing.UnitPriceMinor * (existing.Quantity + request.Quantity));
-        }
-
-        // Add new item directly to DbContext to avoid cart tracking issues
-        var newItem = new CartItem(cart.Id, request.MenuItemId, menuItem.Name, menuItem.PriceMinor, request.Quantity, request.Instructions);
-        db.CartItems.Add(newItem);
+        if (cart is null) db.Carts.Add(cart = new Cart(customerId));
+        var item = cart.AddItem(menuItem.Id, menuItem.Name, price.UnitPriceMinor, request.Quantity, request.Instructions, request.VariantId, request.AddonIds, price.Label);
         await db.SaveChangesAsync(ct);
-        return new CartItemDto(newItem.Id, newItem.MenuItemId, newItem.Name, newItem.UnitPriceMinor, newItem.Quantity, newItem.Instructions, newItem.LineTotalMinor);
+        await Commit(tx, ct);
+        return ToDto(item);
     }
 
-    public async Task<CartDto> UpdateItemQuantity(Guid customerId, Guid itemId, int quantity, CancellationToken ct)
-    {
-        var cart = await db.Carts.Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct)
-            ?? throw new NotFoundException("Cart not found.");
-        cart.UpdateItemQuantity(itemId, quantity);
-        await db.SaveChangesAsync(ct);
-        return ToDto(cart);
-    }
+    public Task<CartDto> UpdateItemQuantity(Guid customerId, Guid itemId, int quantity, CancellationToken ct) =>
+        Change(customerId, cart => cart.UpdateItemQuantity(itemId, quantity), ct);
 
-    public async Task<CartDto> RemoveItem(Guid customerId, Guid itemId, CancellationToken ct)
-    {
-        var cart = await db.Carts.Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct)
-            ?? throw new NotFoundException("Cart not found.");
-        cart.RemoveItem(itemId);
-        await db.SaveChangesAsync(ct);
-        return ToDto(cart);
-    }
+    public Task<CartDto> RemoveItem(Guid customerId, Guid itemId, CancellationToken ct) => Change(customerId, cart => cart.RemoveItem(itemId), ct);
 
     public async Task ClearCart(Guid customerId, CancellationToken ct)
     {
-        var cart = await db.Carts.Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct);
-        if (cart is not null)
-        {
-            cart.Clear();
-            await db.SaveChangesAsync(ct);
-        }
+        await using var tx = await db.LockCustomer(customerId, ct);
+        if (await db.Carts.Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct) is { } cart) cart.Clear();
+        await db.SaveChangesAsync(ct);
+        await Commit(tx, ct);
     }
 
-    private static CartDto ToDto(Cart cart) => new(
-        cart.Id,
-        cart.CustomerId,
-        cart.Items.Select(i => new CartItemDto(i.Id, i.MenuItemId, i.Name, i.UnitPriceMinor, i.Quantity, i.Instructions, i.LineTotalMinor)).ToList(),
-        cart.SubtotalMinor,
-        cart.UpdatedAt
-    );
+    private async Task<CartDto> Change(Guid customerId, Action<Cart> change, CancellationToken ct)
+    {
+        await using var tx = await db.LockCustomer(customerId, ct);
+        var cart = await db.Carts.Include(x => x.Items).SingleOrDefaultAsync(x => x.CustomerId == customerId, ct) ?? throw new NotFoundException("Cart not found.");
+        change(cart);
+        await db.SaveChangesAsync(ct);
+        await Commit(tx, ct);
+        return ToDto(cart);
+    }
+
+    private static Task Commit(IDbContextTransaction? tx, CancellationToken ct) => tx?.CommitAsync(ct) ?? Task.CompletedTask;
+    private static CartItemDto ToDto(CartItem i) => new(i.Id, i.MenuItemId, i.Name, i.UnitPriceMinor, i.Quantity, i.Instructions, i.LineTotalMinor, i.Options);
+    private static CartDto ToDto(Cart cart) => new(cart.Id, cart.CustomerId, cart.Items.Select(ToDto).ToList(), cart.SubtotalMinor, cart.UpdatedAt);
+}
+
+public static class CustomerLock
+{
+    /// <summary>
+    /// Serializes cart and checkout work per customer, so a double tap or repeated message cannot lose an update or order twice.
+    /// Joins the caller's transaction (returning null) when there is one.
+    /// </summary>
+    public static async Task<IDbContextTransaction?> LockCustomer(this BusinessDbContext db, Guid customerId, CancellationToken ct)
+    {
+        var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        var found = await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM "Customers" WHERE "Id" = {customerId} FOR UPDATE""").ToListAsync(ct);
+        if (found.Count == 1) return tx;
+        if (tx is not null) await tx.DisposeAsync();
+        throw new NotFoundException("Customer not found.");
+    }
 }
