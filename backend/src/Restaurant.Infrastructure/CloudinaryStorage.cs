@@ -14,7 +14,12 @@ public sealed class CloudinaryStorage(IConfiguration config, ILogger<CloudinaryS
     {
         string Setting(string name) => config["Cloudinary:" + name] is { Length: > 0 } value ? value
             : throw new BusinessRuleException("Image storage is not configured.");
-        return new Cloudinary(new Account(Setting("CloudName"), Setting("ApiKey"), Setting("ApiSecret"))) { Api = { Secure = true, Timeout = 30_000 } };
+        var cloudinary = new Cloudinary(new Account(Setting("CloudName"), Setting("ApiKey"), Setting("ApiSecret"))) { Api = { Secure = true, Timeout = 30_000 } };
+        // Accounts outside the default region use another address, and tests use a local stand-in.
+        if (config["Cloudinary:ApiBaseAddress"] is { Length: > 0 } address)
+            cloudinary.Api.ApiBaseAddress = Uri.TryCreate(address, UriKind.Absolute, out var uri) && (uri.Scheme == "https" || uri.IsLoopback) ? address.TrimEnd('/')
+                : throw new InvalidOperationException("Cloudinary:ApiBaseAddress must use HTTPS.");
+        return cloudinary;
     });
 
     public Task<StoredMedia> StoreMenuImage(byte[] image, string format, CancellationToken ct) => Upload(image, format, "menu-images", "upload", ct);

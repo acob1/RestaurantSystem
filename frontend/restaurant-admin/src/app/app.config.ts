@@ -1,11 +1,14 @@
 import { ApplicationConfig, inject, provideAppInitializer } from '@angular/core';
-import { provideHttpClient } from '@angular/common/http';
-import { provideRouter } from '@angular/router';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { authInterceptor } from './core/interceptors/auth.interceptor';
 import { API_BASE } from './core/services/api';
-import { routes } from './app.routes';
 import { RuntimeConfig } from './core/services/runtime-config';
+import { routes } from './app.routes';
 export const appConfig: ApplicationConfig = {
-  providers: [provideHttpClient(), provideRouter(routes), RuntimeConfig,
+  providers: [
+    // XHR, because the fetch backend cannot report upload progress.
+    provideHttpClient(withXhr(), withInterceptors([authInterceptor])), provideRouter(routes, withComponentInputBinding()), RuntimeConfig,
     provideAppInitializer(() => inject(RuntimeConfig).load()),
-    {provide: API_BASE, useFactory: () => inject(RuntimeConfig).apiBaseUrl}]
+    { provide: API_BASE, useFactory: () => inject(RuntimeConfig).apiBaseUrl }]
 };

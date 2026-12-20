@@ -83,6 +83,13 @@ if (args.Contains("--create-owner")) {
 if (args.Contains("--migrate")) {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<BusinessDbContext>();
+    if (args.Contains("--reset-test-database")) {
+        // Deletes everything, so it only ever works on a local database that is named as a test database.
+        var target = new Npgsql.NpgsqlConnectionStringBuilder(db.Database.GetConnectionString());
+        if (!app.Environment.IsDevelopment() || target.Host is not ("localhost" or "127.0.0.1") || target.Database?.EndsWith("_test", StringComparison.Ordinal) != true)
+            throw new InvalidOperationException("Only a local development database whose name ends in _test can be reset.");
+        await db.Database.EnsureDeletedAsync();
+    }
     await db.Database.MigrateAsync();
     if (args.Contains("--seed")) {
         if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Sample seeds are development-only.");
