@@ -4,6 +4,7 @@ import { Chat } from '../customers/chat';
 import { Reports } from '../reports/reports';
 import { Events } from '../settings/events';
 import { StaffPage } from '../settings/staff';
+import { axisStep } from '../../shared/components/trend';
 import { Dashboard } from './dashboard';
 const overview = (more: Partial<Overview> = {}): Overview => ({ ordersToday: 12, awaitingPayment: 3, paymentsUnderReview: 2, inKitchen: 4, completedToday: 5, handoffsWaiting: 1, needsAttention: 0, revenueTodayMinor: 123450,
   recent: [{ orderId: 'o1', orderNumber: 'RST-1', from: 'AwaitingPayment', to: 'Paid', changedBy: 'Paystack', at: '2026-12-20T10:00:00Z' }], ...more });
@@ -12,7 +13,22 @@ describe('Dashboard', () => {
   it('summarizes the day', async () => { const view = await open('Owner', overview()); for (const text of ['12', 'GHS 1,234.50', '1 customer is waiting for a person', 'RST-1']) expect(view.text()).toContain(text); expect(view.text()).not.toContain('a decision'); });
   it('hides money from roles without it', async () => expect((await open('Kitchen', overview({ revenueTodayMinor: null }))).text()).not.toContain('revenue'));
   it('reports a failure without inventing figures', async () => { const view = await open('Owner'); expect(view.element.querySelector('[role=alert]')!.textContent).toContain('could not be loaded'); expect(view.element.querySelector('.card')).toBeNull(); });
+  it('compares with the days before and names the best seller', async () => {
+    const http = configure(['Finance']), view = await render(Dashboard), days = (revenueMinor: number) => Array.from({ length: 7 }, (_, i) => ({ day: `2026-12-${10 + i}`, orders: 1, completed: 1, cancelled: 0, paymentsVerified: 1, paymentsFailed: 0, revenueMinor, refundedMinor: 0 }));
+    const [now, before] = http.match(x => x.url === `${API}/reports`); http.expectOne(`${API}/overview`).flush(overview());
+    now.flush({ days: days(1500), topItems: [{ name: 'Waakye', quantity: 9, totalMinor: 1 }] }); before.flush({ days: days(1000), topItems: [] }); view.update();
+    expect(view.element.querySelector('.figure')!.textContent).toContain('GHS 105.00'); expect(view.element.querySelector('.delta')!.textContent).toBe('+50%'); expect(view.text()).toContain('Waakye leads with 9 sold'); expect(view.element.querySelectorAll('.bar')).toHaveLength(7);
+    view.element.querySelector('.trend')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })); view.update(); expect(view.element.querySelector('.tip')!.textContent).toContain('GHS 15.00');
+    view.click('30 days'); expect(http.match(x => x.url === `${API}/reports`)).toHaveLength(2);
+  });
+  it('claims no growth when there is nothing to compare with', async () => {
+    const http = configure(['Finance']), view = await render(Dashboard); http.expectOne(`${API}/overview`).flush(overview());
+    for (const request of http.match(x => x.url === `${API}/reports`)) request.flush({ days: [], topItems: [] });
+    view.update(); expect(view.element.querySelector('.delta')).toBeNull(); expect(view.text()).toContain('No verified payments in this period');
+  });
+  it('does not ask for reports a role may not see', async () => { const http = configure(['Kitchen']); await render(Dashboard); http.expectNone(x => x.url === `${API}/reports`); });
 });
+describe('Chart axis', () => { it.each([[0, 100], [3900, 1000], [41000, 20000]])('uses round steps for %i', (max, step) => expect(axisStep(max)).toBe(step)); });
 describe('Reports', () => {
   it('adds up days and refuses a reversed period', async () => {
     const http = configure(['Finance']), view = await render(Reports), day = { day: '2026-12-19', orders: 2, completed: 1, cancelled: 0, paymentsVerified: 2, paymentsFailed: 1, revenueMinor: 1050, refundedMinor: 50 };

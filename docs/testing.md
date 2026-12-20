@@ -6,7 +6,7 @@ Commands are in the [README](../README.md#test). Everything below ran on one Mac
 | --- | --- | --- |
 | C# unit | 20 passed | totals, fees, promotions, order and payment steps, opening hours |
 | API on PostgreSQL 17.6 | 114 passed | the full request pipeline under the restricted database role: sign-in, every role, checkout, Paystack signatures and mismatches, refunds, receipts, duplicate and lost messages, retention, upgrading an old database |
-| Angular | 78 passed | guards, services, forms, role-based buttons, error and empty states |
+| Angular | 85 passed | guards, services, forms, role-based buttons, error and empty states |
 | Browser, real API and database | 14 passed | seven journeys on desktop and again on mobile |
 | Workflow files | 49 passed | structure, every code node and expression, builders match files |
 | Full chain in containers | 24 passed | signed WhatsApp message → API → n8n → reply, plus alerts, recovery and report |

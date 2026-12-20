@@ -105,12 +105,20 @@ describe('interceptor', () => {
 });
 
 describe('navigation', () => {
-  const links = (element: HTMLElement) => [...element.querySelectorAll('nav a')].map(x => x.lastChild!.textContent!.trim());
+  const links = (element: HTMLElement) => [...element.querySelectorAll('nav a')].map(x => x.textContent!.trim());
   it.each([['Kitchen', ['Overview', 'Orders', 'Kitchen', 'Menu']], ['Finance', ['Overview', 'Orders', 'Payment review', 'Reports']], ['Support', ['Overview', 'Orders', 'Waiting for staff', 'Customers']]] as const)('offers %s only their pages', async (role, expected) => {
     const http = configure([role]);
     const view = await render(Shell);
     http.expectOne(`${API}/auth/me`).flush(session(role).staff);
     expect(links(view.element)).toEqual(expected);
+  });
+  it('shows how much is waiting without changing link names, and searches orders', async () => {
+    const http = configure(['Owner'], [{ path: 'orders', component: Blank }]), view = await render(Shell);
+    http.expectOne(`${API}/overview`).flush({ inKitchen: 4, paymentsUnderReview: 0, handoffsWaiting: 0, needsAttention: 0 }); view.update();
+    const kitchen = view.element.querySelector('nav a[href="/kitchen"]')!;
+    expect(kitchen.getAttribute('aria-description')).toBe('4 waiting'); expect(kitchen.querySelector('.count')!.getAttribute('aria-hidden')).toBe('true'); expect(view.element.querySelectorAll('.count')).toHaveLength(1);
+    view.type('.quick-search input', ' Ama '); view.element.querySelector('.quick-search')!.dispatchEvent(new Event('submit', { cancelable: true })); await tick();
+    expect(TestBed.inject(Router).url).toBe('/orders?search=Ama');
   });
   it('drops pages when the role was changed on the server', async () => {
     const http = configure(['Owner']);

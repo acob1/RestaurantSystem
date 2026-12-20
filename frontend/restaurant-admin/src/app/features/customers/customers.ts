@@ -13,7 +13,7 @@ import { WhenPipe } from '../../shared/pipes/pipes';
 <section class="panel"><div class="toolbar"><label>Search<input type="search" [formControl]="search" placeholder="Name or phone"></label></div>
 <app-state [source]="customers" [empty]="!customers.data()?.items?.length" heading="No customers found" text="Customers are added when they first send a message." />
 @if (customers.data(); as page) { @if (page.items.length) {<div class="table-scroll"><table><thead><tr><th>Name</th><th>WhatsApp</th><th>First contact</th><th>Last active</th></tr></thead><tbody>
-  @for (customer of page.items; track customer.id) {<tr><td><a class="link" [routerLink]="['/customers', customer.id]">{{ customer.name || 'Unnamed' }}</a></td><td>{{ customer.whatsAppId }}</td><td>{{ customer.createdAt | when }}</td><td>{{ customer.lastActiveAt | when }}</td></tr>}</tbody></table></div>
+  @for (customer of page.items; track customer.id) {<tr><td><a class="link" [routerLink]="['/customers', customer.id]">{{ customer.name || 'Unnamed' }}</a></td><td>{{ customer.whatsAppId }}</td><td class="nowrap">{{ customer.createdAt | when }}</td><td class="nowrap">{{ customer.lastActiveAt | when }}</td></tr>}</tbody></table></div>
   <app-pager [page]="page.pageNumber" [size]="page.pageSize" [total]="page.total" (move)="go($event)" />} }</section>` })
 export class Customers {
   private readonly api = inject(Api);

@@ -20,6 +20,12 @@ export const label = (value: string) => LABELS[value] ?? value;
 @Pipe({ name: 'label' })
 export class LabelPipe implements PipeTransform { transform(value: string) { return label(value); } }
 
+/** Up to two letters for an avatar; a phone number gives its last two digits. */
+@Pipe({ name: 'initials' })
+export class InitialsPipe implements PipeTransform {
+  transform(name: string) { return /^[+\d\s]+$/.test(name) ? name.trim().slice(-2) : name.trim().split(/\s+/).slice(0, 2).map(x => [...x][0] ?? '').join('').toUpperCase(); }
+}
+
 /** All times are shown in restaurant time, whatever the device uses. */
 @Pipe({ name: 'when' })
 export class WhenPipe implements PipeTransform {

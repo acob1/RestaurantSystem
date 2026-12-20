@@ -20,12 +20,13 @@ export class State {
 }
 
 const GOOD = ['Paid', 'Ready', 'Completed', 'Verified', 'Active', 'Applied', 'Available'];
+const BUSY = ['Accepted', 'Preparing', 'OutForDelivery', 'HandedOff'];
 const BAD = ['Cancelled', 'Expired', 'Failed', 'Refunded', 'Mismatch', 'RefundProblem', 'Dead', 'Unavailable'];
-@Component({ selector: 'app-chip', template: `<span class="chip" [class.ok]="tone() === 'ok'" [class.bad]="tone() === 'bad'">{{ text() }}</span>` })
+@Component({ selector: 'app-chip', template: `<span class="chip" [class.ok]="tone() === 'ok'" [class.bad]="tone() === 'bad'" [class.busy]="tone() === 'busy'">{{ text() }}</span>` })
 export class Chip {
   readonly value = input.required<string>();
   readonly text = computed(() => label(this.value()));
-  readonly tone = computed(() => GOOD.includes(this.value()) ? 'ok' : BAD.includes(this.value()) ? 'bad' : 'wait');
+  readonly tone = computed(() => GOOD.includes(this.value()) ? 'ok' : BAD.includes(this.value()) ? 'bad' : BUSY.includes(this.value()) ? 'busy' : 'wait');
 }
 
 @Component({ selector: 'app-field-error', template: `@if (show()) {<small class="field-error" role="alert">{{ text() }}</small>}` })

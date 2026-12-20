@@ -6,7 +6,7 @@ import { Action } from '../../core/services/live';
 import { FieldError } from '../../shared/components/state';
 @Component({ selector: 'app-login', imports: [ReactiveFormsModule, FieldError], template: `
 <main class="login"><form class="panel form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-  <span class="brand"><span class="brand-mark">ak<span>•</span></span><span>accra kitchen<small>RESTAURANT WORKSPACE</small></span></span>
+  <span class="brand"><span class="brand-mark">ak<span>•</span></span><span>accra kitchen<small>Restaurant workspace</small></span></span>
   <h1>Sign in</h1>
   @if (ended() && !action.error()) {<p class="notice" role="status">Your session ended. Sign in to continue.</p>}
   <label>Email<input type="email" formControlName="email" autocomplete="username" [attr.aria-invalid]="bad('email')"></label>

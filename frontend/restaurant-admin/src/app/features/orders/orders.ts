@@ -19,11 +19,12 @@ const FILTERS = [['', 'All orders'], ['AwaitingConfirmation,AwaitingPayment', 'A
 <app-state [source]="orders" [empty]="!orders.data()?.items?.length" heading="No orders found" text="Try another search or status." />
 @if (orders.data(); as page) { @if (page.items.length) {
   <div class="table-scroll"><table><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Type</th><th>Items</th><th>Total</th><th>Placed</th></tr></thead>
-  <tbody>@for (order of page.items; track order.id) {<tr><td><a class="link" [routerLink]="['/orders', order.id]">{{ order.orderNumber }}</a></td><td>{{ order.customer }}</td><td><app-chip [value]="order.status" /></td><td>{{ order.fulfillment | label }}</td><td>{{ order.itemCount }}</td><td>{{ order.totalMinor | money }}</td><td>{{ order.createdAt | when }}</td></tr>}</tbody></table></div>
+  <tbody>@for (order of page.items; track order.id) {<tr><td><a class="link" [routerLink]="['/orders', order.id]">{{ order.orderNumber }}</a></td><td>{{ order.customer }}</td><td><app-chip [value]="order.status" /></td><td>{{ order.fulfillment | label }}</td><td>{{ order.itemCount }}</td><td class="nowrap">{{ order.totalMinor | money }}</td><td class="nowrap">{{ order.createdAt | when }}</td></tr>}</tbody></table></div>
   <app-pager [page]="page.pageNumber" [size]="page.pageSize" [total]="page.total" (move)="go($event)" /> } }
 </section>` })
 export class Orders {
   readonly status = input<string>();
+  readonly search = input<string>();
   readonly options = FILTERS;
   private readonly api = inject(Api);
   readonly page = signal(1);
@@ -31,6 +32,7 @@ export class Orders {
   readonly orders = new Live(() => this.api.orders({ page: this.page(), pageSize: 20, ...this.filters.getRawValue() }), 20_000);
   constructor() {
     effect(() => { const status = this.status(); if (status && FILTERS.some(x => x[0] === status)) this.filters.controls.status.setValue(status); });
+    effect(() => { const search = this.search(); if (search !== undefined) this.filters.setValue({ search, status: '' }); });
     this.filters.valueChanges.pipe(debounceTime(300), takeUntilDestroyed()).subscribe(() => this.go(1));
   }
   go(page: number) { this.page.set(page); this.orders.reload(); }
