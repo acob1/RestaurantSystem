@@ -23,6 +23,8 @@ public sealed class ApiFixture : IAsyncLifetime
     public FakePaystack Paystack { get; } = new();
     public FakeWhatsApp WhatsApp { get; } = new();
     public FakeN8n N8n { get; } = new();
+    /// <summary>For tests that manage databases themselves; the API never has these rights.</summary>
+    public string OwnerConnection { get; private set; } = "";
     public TestClock Clock { get; } = new();
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public async Task InitializeAsync()
@@ -33,6 +35,19 @@ public sealed class ApiFixture : IAsyncLifetime
             await container.StartAsync(); connection = container.GetConnectionString();
         } else if (!new Npgsql.NpgsqlConnectionStringBuilder(connection).Database!.EndsWith("_test", StringComparison.Ordinal))
             throw new InvalidOperationException("Integration databases must end in _test.");
+        OwnerConnection = connection;
+        // Migrations run as the owner. The API then connects with the same restricted role as in the hosted environment.
+        await using (var owner = new BusinessDbContext(new DbContextOptionsBuilder<BusinessDbContext>().UseNpgsql(connection).Options))
+        {
+            await owner.Database.MigrateAsync();
+            if (!await owner.Restaurants.AnyAsync()) { owner.Restaurants.Add(new RestaurantProfile()); await owner.SaveChangesAsync(); }
+            if (container is not null)
+            {
+                await owner.Database.ExecuteSqlRawAsync("CREATE ROLE restaurant_api_test LOGIN PASSWORD 'restricted'");
+                await owner.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(Repository("database/scripts/grant-restaurant-api-access.sql")));
+                connection = new Npgsql.NpgsqlConnectionStringBuilder(connection) { Username = "restaurant_api_test", Password = "restricted" }.ConnectionString;
+            }
+        }
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => {
             b.UseEnvironment("Testing");
             // Host settings are visible during minimal-host startup, before DI registration.
@@ -60,10 +75,12 @@ public sealed class ApiFixture : IAsyncLifetime
             b.UseSetting("Meta:PhoneNumberId", "123456789");
             b.UseSetting("Meta:AllowedTestRecipient", "233201234567");
         });
-        using var scope = Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<BusinessDbContext>();
-        await db.Database.MigrateAsync();
-        if (!await db.Restaurants.AnyAsync()) { db.Restaurants.Add(new RestaurantProfile()); await db.SaveChangesAsync(); }
+    }
+    private static string Repository(string path)
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "global.json"))) folder = folder.Parent;
+        return Path.Combine(folder?.FullName ?? throw new InvalidOperationException("Repository root not found."), path);
     }
     public HttpClient Anonymous() => Factory.CreateClient();
     public HttpClient Automation()
@@ -115,7 +132,7 @@ public sealed class ApiTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
     [Fact] public async Task ModelMatchesMigrations() {
-        using var scope = fixture.Factory.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<BusinessDbContext>();
+        await using var db = new BusinessDbContext(new DbContextOptionsBuilder<BusinessDbContext>().UseNpgsql(fixture.OwnerConnection).Options);
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }

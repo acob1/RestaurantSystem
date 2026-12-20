@@ -1,5 +1,7 @@
 # Milestone 3 — Meta WhatsApp test integration
 
+> Record of an earlier checkpoint. For current behaviour see [status](implementation-status.md).
+
 Status on 2026-10-27: **local signed-ingress and simulated bridge checks passed**. User-provided Neon SQL Editor results show `restaurant_business_dev` with **2 applied EF migrations and 4 expected tables** in the separate `restaurant-business-dev` project. The SQL Editor also shows the `restaurant_api_test` runtime role created and committed, with catalog read, Meta event insert/update, and no Meta event delete privileges. A live connection using that role, the hosted API, hosted workflow 03, and a real Meta inbound exchange have not yet been verified. Workflows 01 and 02 were not edited. Do not point Meta at the n8n webhook: the public Meta callback is the ASP.NET Core endpoint, which verifies the signature before inserting a durable message.
 
 ## Flow and boundary

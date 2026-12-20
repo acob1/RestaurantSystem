@@ -20,6 +20,40 @@ services:
         value: Test
       - key: Payments__AllowLivePayments
         value: "false"
+      - key: Meta__TestMode
+        value: "true"
+      - key: Meta__VerifyToken
+        sync: false
+      - key: Meta__AppSecret
+        sync: false
+      - key: Meta__PhoneNumberId
+        sync: false
+      - key: Meta__AllowedTestRecipient
+        sync: false
+      - key: Automation__MetaBridgeUrl
+        value: https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/meta-bridge
+      - key: Automation__MetaBridgeToken
+        sync: false
+      - key: Paystack__SecretKey
+        sync: false
+      - key: Cloudinary__CloudName
+        sync: false
+      - key: Cloudinary__ApiKey
+        sync: false
+      - key: Cloudinary__ApiSecret
+        sync: false
+      - key: Meta__AccessToken
+        sync: false
+      - key: Meta__GraphVersion
+        sync: false
+      - key: Automation__SharedSecret
+        sync: false
+      - key: Automation__NotificationsUrl
+        value: https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/order-notification
+      - key: Automation__StaffAlertsUrl
+        value: https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/staff-alert
+      - key: Proxy__TrustForwardedHeaders
+        value: "true"
   - type: web
     name: restaurant-admin
     runtime: static
@@ -41,6 +75,12 @@ services:
       - path: /*
         name: X-Content-Type-Options
         value: nosniff
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
       - path: /config.json
         name: Cache-Control
         value: no-store

@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Restaurant.Infrastructure;
 
@@ -15,7 +13,7 @@ public sealed class UpgradeTests(ApiFixture fixture) : IClassFixture<ApiFixture>
     public async Task ADatabaseWithOrdersAndReceiptsUpgradesWithoutLosingData()
     {
         var name = $"upgrade_{Guid.NewGuid():N}_test";
-        var configured = fixture.Factory.Services.GetRequiredService<IConfiguration>()["ConnectionStrings:DefaultConnection"]!;
+        var configured = fixture.OwnerConnection;
         await using var admin = new NpgsqlConnection(configured);
         await admin.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE {name}", admin)) await create.ExecuteNonQueryAsync();

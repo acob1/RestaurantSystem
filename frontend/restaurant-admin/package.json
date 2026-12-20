@@ -6,7 +6,7 @@
     "node": ">=24.15.0 <25"
   },
   "scripts": {
-    "start": "ng serve --host 127.0.0.1 --proxy-config proxy.conf.mjs",
+    "start": "ng serve --host 127.0.0.1",
     "build": "ng build",
     "test": "ng test --watch=false",
     "test:coverage": "ng test --watch=false --coverage",

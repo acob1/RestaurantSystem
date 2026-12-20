@@ -107,9 +107,8 @@ N8N_BASE_URL=https://YOUR-RENDER-HOST.onrender.com node automation/scripts/check
 
 The test waits up to five minutes for readiness and up to 60 seconds for one simulated webhook response. This passed before and after the user's explicit Render service restart on 2026-10-26, verifying that the credential still decrypts and the published webhook still responds. Render Free has ephemeral storage, sleep/cold-start delays, and resource limits; use it for development only. Local testing under 512 MiB is not evidence of Render stability. No paid upgrade or live order handling is enabled.
 
-## Next checkpoints
+## After this checkpoint
 
-1. Connect Meta's WhatsApp test sender/allowlisted recipient through the signed ASP.NET callback. Follow [Milestone 03](../docs/automation-milestone-03.md), then verify one actual test-number exchange and restart persistence.
-2. Return to API-backed menus, checkout, Paystack, Cloudinary and dashboard features after those checks pass.
+The remaining workflows are built. See [workflows](../docs/n8n-workflows.md) and [setup](../docs/n8n-setup.md).
 
 References: [PostgreSQL variables](https://docs.n8n.io/hosting/configuration/environment-variables/database/), [webhook authentication](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/), [publishing from CLI](https://docs.n8n.io/hosting/cli-commands/).

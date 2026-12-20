@@ -29,6 +29,12 @@ function start(volume) {
   const address=docker(['port',server,'5678/tcp']).split('\n')[0];
   return `http://${address}`;
 }
+// n8n reports readiness slightly before it registers published webhooks, so wait out the initial 404.
+async function firstRequest(base) {
+  let result;
+  for (let i=0;i<30;i++) { result=await request(base,valid,token); if (result.status!==404) break; await new Promise(r=>setTimeout(r,1000)); }
+  return result;
+}
 function check(name, fn) { fn(); completed.push(name); console.log(`PASS ${name}`); }
 try {
   if (!process.argv.includes('--skip-build')) docker(['build','--tag',image,'automation'],{quiet:false});
@@ -63,7 +69,7 @@ try {
   base=`http://${docker(['port',server,'5678/tcp']).split('\n')[0]}`;
   await ready(base);
   console.log('Published webhook is ready; running HTTP checks…');
-  const accepted=await request(base,valid,token);
+  const accepted=await firstRequest(base);
   check('authenticated POST executes the imported workflow',()=>{
     assert.equal(accepted.status,200);assert.deepEqual(accepted.data,{ok:true,service:'restaurant-automation',mode:'development',messageId:valid.messageId,reply:'Development webhook received. No order has been placed.'});
     assert.equal(accepted.cacheControl,'no-store');
@@ -104,7 +110,7 @@ try {
   // Replace the application AND its user folder, retaining only PostgreSQL and the same key.
   docker(['rm','--force',server]);createdServer=false;
   base=start(volumes[1]);await ready(base);
-  const restored=await request(base,valid,token);
+  const restored=await firstRequest(base);
   check('published workflow and decrypted credential survive a fresh application container/user folder',()=>{
     assert.equal(restored.status,200);assert.deepEqual(restored.data,accepted.data);
   });

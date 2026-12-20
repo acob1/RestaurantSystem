@@ -1,4 +1,29 @@
-# Validation evidence
+# Testing
+
+Commands are in the [README](../README.md#test). Everything below ran on one Mac on 2026-12-20, with stand-ins for Paystack, Cloudinary, Meta and Groq.
+
+| Suite | Result | What it covers |
+| --- | --- | --- |
+| C# unit | 20 passed | totals, fees, promotions, order and payment steps, opening hours |
+| API on PostgreSQL 17.6 | 114 passed | the full request pipeline under the restricted database role: sign-in, every role, checkout, Paystack signatures and mismatches, refunds, receipts, duplicate and lost messages, retention, upgrading an old database |
+| Angular | 78 passed | guards, services, forms, role-based buttons, error and empty states |
+| Browser, real API and database | 14 passed | seven journeys on desktop and again on mobile |
+| Workflow files | 49 passed | structure, every code node and expression, builders match files |
+| Full chain in containers | 24 passed | signed WhatsApp message → API → n8n → reply, plus alerts, recovery and report |
+| Workflow 01 in containers | 15 passed | import, authentication, restart |
+| Workflow 02 in containers | 14 passed | Groq failures and invented dishes |
+| Other | passed | no known vulnerable NuGet or production npm packages; deployment files checked; the production dashboard's sign-in page loads under its security policy |
+
+## Not tested
+
+- Real Paystack, Cloudinary, Meta or Groq with this version.
+- The new version on Render and Neon, including cold starts.
+- The GitHub Actions workflows themselves: nothing has been pushed.
+- Load and penetration testing.
+
+## Earlier checkpoints
+
+Historical results for older versions.
 
 Execution date: 2026-10-26. This file will record actual local results and distinguish them from external acceptance.
 

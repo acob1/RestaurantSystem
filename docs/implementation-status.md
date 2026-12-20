@@ -1,18 +1,22 @@
-# Implementation boundary
+# Implementation status
 
-The active priority is **n8n automation first**, as requested after the Phase 1 foundation. The existing backend and Angular implementation is retained. Automation persistence, Render hosting, the first authenticated development webhook and the separate Groq mock-conversation workflow have been verified on the hosted development instance. Read `testing.md` for what actually ran; file existence is not test evidence.
+Updated 2026-12-20. "Built" means the code exists and its automated tests ran locally ([evidence](testing.md)). It does not mean it is deployed: the hosted API and workflows still run older versions until [deployment](render-deployment.md) is done.
 
-| Phase | Status and remaining work |
+| Phase | Status |
 | --- | --- |
-| 1 Architecture/setup | Source implemented. GitHub remote is https://github.com/acob1/RestaurantSystem and main was pushed. Automation Neon and n8n Render Free are configured and verified; business-Neon and hosting for the API/dashboard remain incomplete. |
-| 2 Backend foundation | Initial catalog model/migrations/health/OpenAPI available; staff auth and full business model remain. |
-| 3 n8n/webhooks | The pinned n8n image runs on Render Free against dedicated Neon PostgreSQL. The first authenticated development workflow is published; hosted readiness and authenticated webhook passed after restart and password rotation. Four initial static checks and 15 disposable local runtime checks also passed, including credential encryption and container replacement. Durable business ingestion/replay remains. |
-| 4 WhatsApp/AI | The Groq mock-conversation workflow passed local and hosted real Groq checks. Signed ASP.NET Meta test ingress, a PostgreSQL deduplicated inbox, and separate n8n test bridge passed simulated local checks. Actual Meta test-number setup, hosted API/bridge, backend-controlled business actions and conversation persistence remain. |
-| 5 Menu/cart | Public catalog/seed available; CRUD, image upload, variants, allergens, opening hours, cart, inventory, checkout remain. |
-| 6 Payments | Test-mode guard only. Paystack init/signature/verification/reconciliation, manual evidence, independent approvals remain. |
-| 7 Admin operations | Foundation overview/catalog/setup available; login, finance, kitchen, customers, reports/settings writes remain. |
-| 8 Automation/tracking | Not implemented; notifications/handoff/replay/reporting remain. |
-| 9 Full test matrix | Foundation tests provided; all later business/payment/workflow scenarios remain. |
-| 10 Production | Not authorized. Always-on hosting, live provider activation, security/recovery/load/retention/monitoring reviews remain. |
+| 1 Setup | Built. |
+| 2 Backend foundation | Built: staff accounts, five roles, revocable sessions, audit log, rate limits, OpenAPI in development. |
+| 3 n8n and webhooks | Built: signed webhooks stored before processing, outbox, retries, dead-letter list, recovery schedule. |
+| 4 WhatsApp and AI | Built: Groq suggests an intent, the API decides and answers. Never run with real Groq in this version. |
+| 5 Menu and cart | Built: categories, dishes, photos, sizes, extras, allergens, stock, promotions, opening hours, delivery fee, checkout. |
+| 6 Payments | Built for test mode: Paystack, signed webhooks, verification, refunds, reconciliation, manual receipts, staff approval. Never run against real Paystack or Cloudinary. |
+| 7 Dashboard | Built: all screens listed in [the dashboard guide](angular-dashboard.md). |
+| 8 Automation and tracking | Built: workflows 07 to 10. |
+| 9 Tests | Built: unit, PostgreSQL integration, Angular, browser and full-chain tests. Cold-start and load tests on Render have not been done. |
+| 10 Production | Not started and not authorized. Live payments are blocked in code. See [the gate](production-checklist.md). |
 
-No placeholder endpoint claims a successful order/payment. No imported workflow is represented as complete before it has real secured API operations to call. No live payment or customer ordering is enabled.
+## Left out on purpose
+
+- **OCR of receipts.** No free engine fits the free hosting limits. Staff read the photo; the database fields for candidates exist.
+- **SignalR.** The dashboard polls, as the brief allows on free hosting.
+- **Fourteen separate workflow files.** One conversation workflow covers several of them: see [the mapping](n8n-workflows.md).
