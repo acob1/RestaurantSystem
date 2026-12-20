@@ -48,6 +48,7 @@ public sealed class OrderService(BusinessDbContext db, ICurrentActor current, Ti
             .Select(x => (x.Name, Discount: x.DiscountFor(order.SubtotalMinor, now))).OrderByDescending(x => x.Discount).FirstOrDefault();
         if (best.Discount > 0) order.ApplyDiscount(best.Discount, best.Name);
         order.SetNotes(request.Notes);
+        order.SetPaymentDue(now.AddMinutes(settings.PaymentWindowMinutes));
         order.TransitionTo(OrderStatus.AwaitingConfirmation);
         db.Orders.Add(order);
         db.OrderStatusHistories.Add(new OrderStatusHistory(order.Id, OrderStatus.Draft, OrderStatus.AwaitingConfirmation, null, current.Actor.Name));
@@ -133,7 +134,8 @@ public sealed class OrderService(BusinessDbContext db, ICurrentActor current, Ti
     private async Task<OrderDto> Transition(Guid id, OrderStatus status, string? reason, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var order = await db.Orders.Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Order not found.");
+        await db.LockOrder(id, ct);
+        var order = await db.Orders.Include(x => x.Items).SingleAsync(x => x.Id == id, ct);
         await db.Move(order, status, reason, current.Actor, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -154,6 +156,7 @@ public sealed class OrderService(BusinessDbContext db, ICurrentActor current, Ti
         order.TotalMinor,
         order.Items.Select(i => new Application.OrderItemDto(i.Id, i.MenuItemId, i.Name, i.UnitPriceMinor, i.Quantity, i.Instructions, i.LineTotalMinor, i.Options)).ToList(),
         order.CreatedAt,
+        order.PaymentDueAt,
         order.PaidAt,
         order.CompletedAt,
         order.Notes,

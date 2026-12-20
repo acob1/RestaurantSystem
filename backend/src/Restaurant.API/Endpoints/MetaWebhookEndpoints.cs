@@ -41,17 +41,7 @@ public static class MetaWebhookEndpoints
         var allowedSender = config["Meta:AllowedTestRecipient"];
         if (string.IsNullOrWhiteSpace(appSecret) || string.IsNullOrWhiteSpace(expectedPhone) ||
             string.IsNullOrWhiteSpace(allowedSender)) return Results.StatusCode(503);
-        if (request.ContentLength > MaxBodyBytes) return Results.StatusCode(413);
-
-        using var buffer = new MemoryStream();
-        var chunk = new byte[8192];
-        int count;
-        while ((count = await request.Body.ReadAsync(chunk, cancellationToken)) > 0)
-        {
-            if (buffer.Length + count > MaxBodyBytes) return Results.StatusCode(413);
-            buffer.Write(chunk, 0, count);
-        }
-        var raw = buffer.ToArray();
+        if (await RawBody.Read(request, MaxBodyBytes, cancellationToken) is not { } raw) return Results.StatusCode(413);
         if (!ValidSignature(appSecret, request.Headers["X-Hub-Signature-256"].ToString(), raw))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
@@ -64,11 +54,11 @@ public static class MetaWebhookEndpoints
         var accepted = 0;
         foreach (var item in messages)
         {
-            var entry = new MetaWebhookEvent(item.Id, item.PhoneNumberId, item.From, item.Text);
+            var entry = new MetaWebhookEvent(item.Id, item.PhoneNumberId, item.From, item.Text, item.MediaId);
             // The unique message ID is the durable deduplication boundary, including concurrent deliveries.
             accepted += await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "MetaWebhookEvents" ("Id", "MessageId", "PhoneNumberId", "SenderWaId", "Text", "ReceivedAt", "State")
-                VALUES ({entry.Id}, {entry.MessageId}, {entry.PhoneNumberId}, {entry.SenderWaId}, {entry.Text}, {entry.ReceivedAt}, {entry.State})
+                INSERT INTO "MetaWebhookEvents" ("Id", "MessageId", "PhoneNumberId", "SenderWaId", "Text", "MediaId", "ReceivedAt", "State")
+                VALUES ({entry.Id}, {entry.MessageId}, {entry.PhoneNumberId}, {entry.SenderWaId}, {entry.Text}, {entry.MediaId}, {entry.ReceivedAt}, {entry.State})
                 ON CONFLICT ("MessageId") DO NOTHING
                 """, cancellationToken);
         }
@@ -120,20 +110,29 @@ public static class MetaWebhookEndpoints
                 foreach (var message in messages.EnumerateArray())
                 {
                     if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("type", out var type)) throw new JsonException();
-                    if (type.GetString() != "text") continue; // Media and unsupported events have no AI side effect.
+                    var isImage = type.GetString() == "image";
+                    if (!isImage && type.GetString() != "text") continue; // Other message types have no side effect.
                     if (!message.TryGetProperty("id", out var idElement) || !message.TryGetProperty("from", out var fromElement) ||
-                        !message.TryGetProperty("text", out var textObj) || textObj.ValueKind != JsonValueKind.Object ||
-                        !textObj.TryGetProperty("body", out var bodyElement)) throw new JsonException();
-                    var id = idElement.GetString(); var from = fromElement.GetString(); var text = bodyElement.GetString();
+                        !message.TryGetProperty(isImage ? "image" : "text", out var content) || content.ValueKind != JsonValueKind.Object) throw new JsonException();
+                    string? text, mediaId = null;
+                    if (isImage)
+                    {
+                        mediaId = content.TryGetProperty("id", out var media) ? media.GetString() : null;
+                        if (mediaId is not { Length: > 0 and <= 100 } || !mediaId.All(char.IsAsciiDigit)) throw new JsonException();
+                        text = content.TryGetProperty("caption", out var caption) && caption.GetString() is { } captionText && !string.IsNullOrWhiteSpace(captionText)
+                            ? captionText.Length > 1000 ? captionText[..1000] : captionText : "[Photo]";
+                    }
+                    else text = content.TryGetProperty("body", out var bodyElement) ? bodyElement.GetString() : null;
+                    var id = idElement.GetString(); var from = fromElement.GetString();
                     if (id is null || !id.StartsWith("wamid.", StringComparison.Ordinal) || id.Length > 200 ||
                         from != allowedSender || text is null || text.Length is < 1 or > 1000 || string.IsNullOrWhiteSpace(text))
                         throw new JsonException();
-                    result.Add(new IncomingText(id, phoneId!, from, text));
+                    result.Add(new IncomingText(id, phoneId!, from, text, mediaId));
                 }
             }
         }
         return result;
     }
 
-    private sealed record IncomingText(string Id, string PhoneNumberId, string From, string Text);
+    private sealed record IncomingText(string Id, string PhoneNumberId, string From, string Text, string? MediaId);
 }

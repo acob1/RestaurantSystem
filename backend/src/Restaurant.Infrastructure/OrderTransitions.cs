@@ -6,6 +6,13 @@ namespace Restaurant.Infrastructure;
 
 public static class OrderTransitions
 {
+    /// <summary>Every change to an order or its payments takes this lock first, so staff, webhooks and expiry never race.</summary>
+    public static async Task LockOrder(this BusinessDbContext db, Guid orderId, CancellationToken ct)
+    {
+        var found = await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM "Orders" WHERE "Id" = {orderId} FOR UPDATE""").ToListAsync(ct);
+        if (found.Count != 1) throw new NotFoundException("Order not found.");
+    }
+
     /// <summary>
     /// The only way an existing order changes status: validates the move, records history and audit, and settles reserved stock.
     /// Must run inside a transaction; the caller saves.

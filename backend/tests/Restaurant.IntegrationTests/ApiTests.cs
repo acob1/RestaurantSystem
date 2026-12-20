@@ -20,6 +20,8 @@ public sealed class ApiFixture : IAsyncLifetime
     public const string Password = "correct-horse-battery";
     private PostgreSqlContainer? container;
     public FakeStorage Storage { get; } = new();
+    public FakePaystack Paystack { get; } = new();
+    public FakeWhatsApp WhatsApp { get; } = new();
     public TestClock Clock { get; } = new();
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public async Task InitializeAsync()
@@ -39,7 +41,14 @@ public sealed class ApiFixture : IAsyncLifetime
             b.ConfigureTestServices(services => {
                 services.AddSingleton<IMediaStorage>(Storage);
                 services.AddSingleton<TimeProvider>(Clock);
+                // The real adapters run; only the network is replaced.
+                services.AddHttpClient<IPaymentGateway, PaystackGateway>().ConfigurePrimaryHttpMessageHandler(() => Paystack);
+                services.AddHttpClient<IWhatsAppMedia, WhatsAppMedia>().ConfigurePrimaryHttpMessageHandler(() => WhatsApp);
             });
+            b.UseSetting("Worker:Enabled", "false"); // Tests run maintenance explicitly.
+            b.UseSetting("Paystack:SecretKey", FakePaystack.Key);
+            b.UseSetting("Meta:AccessToken", FakeWhatsApp.Token);
+            b.UseSetting("Meta:GraphVersion", "v99.0");
             b.UseSetting("Meta:TestMode", "true");
             b.UseSetting("Meta:VerifyToken", "integration-test-verify-token");
             b.UseSetting("Meta:AppSecret", "integration-test-app-secret");
@@ -68,6 +77,11 @@ public sealed class ApiFixture : IAsyncLifetime
         var login = await (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, Password))).Content.ReadFromJsonAsync<LoginResult>();
         client.DefaultRequestHeaders.Authorization = new("Bearer", login!.Token);
         return client;
+    }
+    public async Task<MaintenanceReport> Maintain()
+    {
+        using var scope = Factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IMaintenanceService>().Run(default);
     }
     public async Task<T> Db<T>(Func<BusinessDbContext, Task<T>> work)
     {

@@ -34,6 +34,8 @@ public sealed class Order
     public long TotalMinor { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
+    /// <summary>Unpaid orders expire after this. Orders placed before this rule existed have none.</summary>
+    public DateTimeOffset? PaymentDueAt { get; private set; }
     public DateTimeOffset? PaidAt { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
     public string? PromotionName { get; private set; }
@@ -79,6 +81,8 @@ public sealed class Order
         RecalculateTotals();
     }
 
+    public void SetPaymentDue(DateTimeOffset dueAt) => PaymentDueAt = dueAt;
+
     private void RecalculateTotals()
     {
         SubtotalMinor = _items.Sum(x => x.LineTotalMinor);
@@ -95,7 +99,7 @@ public sealed class Order
     private static readonly Dictionary<OrderStatus, OrderStatus[]> ValidTransitions = new()
     {
         [OrderStatus.Draft] = [OrderStatus.AwaitingConfirmation, OrderStatus.Cancelled],
-        [OrderStatus.AwaitingConfirmation] = [OrderStatus.AwaitingPayment, OrderStatus.Cancelled],
+        [OrderStatus.AwaitingConfirmation] = [OrderStatus.AwaitingPayment, OrderStatus.Cancelled, OrderStatus.Expired],
         [OrderStatus.AwaitingPayment] = [OrderStatus.PaymentUnderReview, OrderStatus.Paid, OrderStatus.Cancelled, OrderStatus.Expired],
         [OrderStatus.PaymentUnderReview] = [OrderStatus.Paid, OrderStatus.AwaitingPayment, OrderStatus.Cancelled],
         [OrderStatus.Paid] = [OrderStatus.Accepted, OrderStatus.Cancelled, OrderStatus.Refunded],

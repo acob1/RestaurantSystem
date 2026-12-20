@@ -33,6 +33,9 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
     public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
     public DbSet<InventoryReservation> InventoryReservations => Set<InventoryReservation>();
 
+    public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
+    public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         // Restaurant
@@ -117,6 +120,8 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
             b.Property(x => x.SenderWaId).HasMaxLength(32).IsRequired();
             b.Property(x => x.Text).HasMaxLength(1000).IsRequired();
             b.Property(x => x.State).HasMaxLength(24).IsRequired();
+            b.Property(x => x.MediaId).HasMaxLength(100);
+            b.Property(x => x.MediaOutcome).HasMaxLength(30);
             b.HasIndex(x => x.MessageId).IsUnique();
             b.HasIndex(x => new { x.State, x.ReceivedAt });
         });
@@ -205,17 +210,42 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
             b.HasIndex(x => x.Reference).IsUnique();
             b.HasIndex(x => x.OrderId);
             b.HasIndex(x => x.Status);
+            b.Property<uint>("Version").IsRowVersion();
+        });
+        model.Entity<PaymentTransaction>(b => {
+            b.ToTable("PaymentTransactions"); b.HasKey(x => x.Id);
+            b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            b.Property(x => x.State).HasConversion<string>().HasMaxLength(20).IsRequired();
+            b.Property(x => x.Provider).HasMaxLength(20).IsRequired();
+            b.Property(x => x.ExternalId).HasMaxLength(200).IsRequired();
+            b.Property(x => x.ProviderId).HasMaxLength(100);
+            b.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            b.Property(x => x.Environment).HasMaxLength(20).IsRequired();
+            b.Property(x => x.Detail).HasMaxLength(500);
+            b.Property(x => x.RecordedBy).HasMaxLength(100).IsRequired();
+            b.Property(x => x.ResolvedBy).HasMaxLength(100);
+            b.Property(x => x.Resolution).HasMaxLength(500);
+            b.HasOne<PaymentAttempt>().WithMany().HasForeignKey(x => x.PaymentAttemptId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.Provider, x.Kind, x.ExternalId }).IsUnique();
+            b.HasIndex(x => x.State);
+        });
+        model.Entity<WebhookEvent>(b => {
+            b.ToTable("WebhookEvents"); b.HasKey(x => x.Id);
+            b.Property(x => x.Source).HasMaxLength(20).IsRequired();
+            b.Property(x => x.EventKey).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Type).HasMaxLength(60).IsRequired();
+            b.Property(x => x.Reference).HasMaxLength(100).IsRequired();
+            b.Property(x => x.State).HasMaxLength(20).IsRequired();
+            b.Property(x => x.LastError).HasMaxLength(200);
+            b.HasIndex(x => new { x.Source, x.EventKey }).IsUnique();
+            b.HasIndex(x => new { x.State, x.NextAttemptAt });
         });
         model.Entity<PaymentEvidence>(b => {
             b.ToTable("PaymentEvidences"); b.HasKey(x => x.Id);
-            b.Property(x => x.CloudinaryPublicId).HasMaxLength(200).IsRequired();
-            b.Property(x => x.CloudinaryAssetId).HasMaxLength(200).IsRequired();
-            b.Property(x => x.CloudinaryUrl).HasMaxLength(500).IsRequired();
-            b.Property(x => x.FileHash).HasMaxLength(128).IsRequired();
             b.Property(x => x.OcrText).HasMaxLength(4000);
             b.Property(x => x.OcrTransactionRef).HasMaxLength(100);
             b.HasOne<PaymentAttempt>().WithMany().HasForeignKey(x => x.PaymentAttemptId).OnDelete(DeleteBehavior.Cascade);
-            b.HasIndex(x => x.FileHash);
+            b.HasOne<MediaAsset>().WithMany().HasForeignKey(x => x.MediaAssetId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<PaymentReview>(b => {
             b.ToTable("PaymentReviews"); b.HasKey(x => x.Id);

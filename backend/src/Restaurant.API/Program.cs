@@ -14,6 +14,8 @@ if (int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var port)) buil
 if (builder.Configuration.GetValue<bool>("Payments:AllowLivePayments") ||
     !string.Equals(builder.Configuration["Paystack:Mode"] ?? "Test", "Test", StringComparison.OrdinalIgnoreCase))
     throw new InvalidOperationException("This milestone only supports test payments.");
+if (builder.Configuration["Paystack:SecretKey"]?.StartsWith("sk_live_", StringComparison.Ordinal) == true)
+    throw new InvalidOperationException("A live Paystack key is configured. This system only supports test payments.");
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ErrorHandler>();
 builder.Services.AddValidation();
@@ -31,6 +33,8 @@ if (builder.Configuration.GetValue<bool>("Proxy:TrustForwardedHeaders"))
     });
 builder.Services.AddHttpClient("meta-test-bridge", client => client.Timeout = TimeSpan.FromSeconds(35));
 builder.Services.AddHostedService<MetaTestDispatchWorker>();
+builder.Services.AddSingleton<MaintenanceSignal>();
+builder.Services.AddHostedService<MaintenanceWorker>();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"));
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).WithHeaders("Authorization", "Content-Type")
@@ -59,6 +63,7 @@ api.MapCustomers();
 api.MapOrders();
 api.MapPayments();
 api.MapMetaWebhook();
+api.MapPaystackWebhook();
 api.MapCatalog();
 if (args.Contains("--create-owner")) {
     // One-shot bootstrap: the password comes from the environment and is never logged or defaulted.

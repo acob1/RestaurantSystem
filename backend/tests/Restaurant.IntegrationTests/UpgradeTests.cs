@@ -39,7 +39,12 @@ public sealed class UpgradeTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         }
     }
 
-    private static async Task AssertReceipt(BusinessDbContext db) => Assert.Equal(1, await db.PaymentEvidences.CountAsync());
+    private static async Task AssertReceipt(BusinessDbContext db)
+    {
+        var evidence = await db.PaymentEvidences.AsNoTracking().SingleAsync();
+        var asset = await db.MediaAssets.AsNoTracking().SingleAsync(x => x.Id == evidence.MediaAssetId);
+        Assert.Equal(("payment-evidence/old", "upload", "jpg", "ABCD", null), (asset.PublicId, asset.DeliveryType, asset.Format, asset.Sha256, asset.PublicUrl));
+    }
 
     private const string OldData = """
         INSERT INTO "MenuCategories" ("Id","Name") VALUES ('00000000-0000-0000-0000-000000000001','Rice');

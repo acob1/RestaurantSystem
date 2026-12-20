@@ -14,6 +14,7 @@ public sealed record OrderDto(
     long TotalMinor,
     IReadOnlyList<OrderItemDto> Items,
     DateTimeOffset CreatedAt,
+    DateTimeOffset? PaymentDueAt,
     DateTimeOffset? PaidAt,
     DateTimeOffset? CompletedAt,
     string? Notes,

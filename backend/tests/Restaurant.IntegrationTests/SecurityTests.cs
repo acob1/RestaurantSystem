@@ -22,7 +22,7 @@ public sealed class SecurityTests(ApiFixture fixture) : IClassFixture<ApiFixture
     [Fact]
     public void OnlyTheIntendedEndpointsArePublic() => Assert.Equal(
         new[] { "GET /api/v1/menu/categories", "GET /api/v1/menu/items", $"GET /api/v1/menu/items/{Id}", "GET /api/v1/restaurant", "GET /api/v1/system/status",
-            "GET /api/v1/webhooks/whatsapp", "GET /health/live", "GET /health/ready", "POST /api/v1/auth/login", "POST /api/v1/webhooks/whatsapp" },
+            "GET /api/v1/webhooks/whatsapp", "GET /health/live", "GET /health/ready", "POST /api/v1/auth/login", "POST /api/v1/webhooks/paystack", "POST /api/v1/webhooks/whatsapp" },
         Endpoints().Where(x => x.Public).Select(x => $"{x.Method} {x.Path}").Order(StringComparer.Ordinal));
 
     [Fact]
@@ -49,6 +49,9 @@ public sealed class SecurityTests(ApiFixture fixture) : IClassFixture<ApiFixture
     [InlineData("POST", "/api/v1/orders/{0}/cancel")]
     [InlineData("GET", "/api/v1/payments/reviews")]
     [InlineData("POST", "/api/v1/payments/reviews/{0}/decision")]
+    [InlineData("POST", "/api/v1/payments/{0}/refund")]
+    [InlineData("GET", "/api/v1/payments/evidence/{0}/access")]
+    [InlineData("GET", "/api/v1/payments/reconciliation")]
     [InlineData("GET", "/api/v1/customers")]
     [InlineData("GET", "/api/v1/staff")]
     [InlineData("GET", "/api/v1/audit")]
