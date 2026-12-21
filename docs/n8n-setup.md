@@ -1,136 +1,43 @@
-# n8n WhatsApp AI Setup Guide
+# n8n setup
 
-This guide explains how to configure the n8n instance at `https://restaurant-n8n-5i1u.onrender.com` for WhatsApp AI ordering.
+For the hosted instance `https://restaurant-n8n-5i1u.onrender.com`. Deploy the API first ([steps](render-deployment.md)): the new workflow 06 needs the new API, and the new API refuses the old one.
 
-## Prerequisites
+## 1. Credentials
 
-1. **Backend API deployed** - The ASP.NET Core API should be deployed on Render
-2. **Groq API key** - Sign up at https://console.groq.com for free API access
-3. **Meta WhatsApp Business API** - Test phone number configured in Meta Business Suite
+| Name | Type | Header | Value |
+| --- | --- | --- | --- |
+| Restaurant development webhook | Header Auth | `X-Restaurant-Webhook-Token` | existing |
+| Restaurant Groq API | Bearer Auth | | existing Groq key |
+| Restaurant Meta Bridge | Header Auth | `X-Restaurant-Meta-Bridge-Token` | same as `Automation__MetaBridgeToken` |
+| Restaurant Meta Test API | Bearer Auth | | Meta test access token |
+| **Restaurant API service** (new) | Header Auth | `X-Restaurant-Service-Token` | same as `Automation__SharedSecret` |
 
-## Environment Variables
+The workflow files contain the API and n8n addresses as plain text. If yours differ from `restaurant-api-test.onrender.com` and `restaurant-n8n-5i1u.onrender.com`, change them in the HTTP nodes.
 
-Set these in Render's n8n service environment:
+## 2. Replace 06 and 03, add 07 to 10
 
-| Variable | Description | Example |
-|----------|-------------|---------|
-| `API_BASE_URL` | Backend API URL | `https://restaurant-api-test.onrender.com` |
-| `N8N_ENCRYPTION_KEY` | Encryption key for credentials | (32+ random characters) |
-| `N8N_WEBHOOK_URL` | n8n webhook base URL | `https://restaurant-n8n-5i1u.onrender.com/` |
-| `N8N_EDITOR_BASE_URL` | n8n editor URL | `https://restaurant-n8n-5i1u.onrender.com/` |
-| `N8N_HOST` | n8n host | `restaurant-n8n-5i1u.onrender.com` |
+Two published workflows cannot share a webhook path, so for **06** and then **03**: unpublish the old copy and rename it "old", import the new file, then select the credential in every node that shows a warning. Leave 01 and 02 alone.
 
-## Required Credentials
+Fill in the placeholders:
 
-Create these credentials in n8n:
+| Placeholder | Where | Value |
+| --- | --- | --- |
+| `REPLACE_WITH_GRAPH_VERSION` | 03, 07, 08, 10 | the version shown in Meta's API Setup page |
+| `REPLACE_WITH_TEST_PHONE_NUMBER_ID` | 03, 07, 08, 10 | Meta test number id |
+| `REPLACE_WITH_ALLOWLISTED_RECIPIENT` | 03, 07 | your test customer number, digits only |
+| `REPLACE_WITH_ALLOWLISTED_STAFF_RECIPIENT` | 08, 10 | your staff test number, digits only |
 
-### 1. Restaurant development webhook (Header Auth)
-- **Name**: `Restaurant development webhook`
-- **ID**: `restaurantHeaderAuth01`
-- **Header Name**: `X-Webhook-Token`
-- **Header Value**: (generate a secure token, 32+ characters)
+Publish in this order: 06, 03, 07, 08, 09, 10. Delete the old copies after a successful test.
 
-### 2. Restaurant Groq API (Bearer Auth)
-- **Name**: `Restaurant Groq API`
-- **ID**: `restaurantGroqBearer02`
-- **Token**: (your Groq API key from console.groq.com)
+## 3. Test
 
-### 3. Restaurant Meta Bridge (Header Auth)
-- **Name**: `Restaurant Meta Bridge`
-- **ID**: `restaurantMetaBridge03`
-- **Header Name**: `X-Bridge-Token`
-- **Header Value**: (generate a secure token, must match ASP.NET Core `Automation__MetaBridgeToken`)
+Send "menu" from the allowlisted phone. Wake both services first by opening `/health/ready` on the API and `/healthz` on n8n.
 
-### 4. Restaurant Meta Test API (Bearer Auth)
-- **Name**: `Restaurant Meta Test API`
-- **ID**: `restaurantMetaBearer03`
-- **Token**: (your Meta WhatsApp Cloud API access token)
-
-## Workflow Configuration
-
-### Workflow 03 - Meta Test Bridge
-
-Before importing, replace these placeholders:
-
-1. `REPLACE_WITH_TEST_PHONE_NUMBER_ID` - Your Meta test phone number ID
-2. `REPLACE_WITH_ALLOWLISTED_RECIPIENT` - Your test recipient WhatsApp number (e.g., `233501234567`)
-3. `REPLACE_WITH_GRAPH_VERSION` - Meta Graph API version (e.g., `v21.0`)
-
-### Workflow 06 - AI Integrated Conversation
-
-This workflow handles all customer intents:
-- **greeting** - Welcome message
-- **menu** - Fetches and displays menu from API
-- **order** - Adds items to cart
-- **cart_view** - Shows cart contents
-- **cart_clear** - Empties the cart
-- **checkout** - Starts checkout process
-- **order_status** - Shows recent orders
-- **handoff** - Transfers to human staff
-- **fallback** - Help message
-
-## Workflow Activation Order
-
-1. Import all workflows from `automation/workflows/`
-2. Configure credentials
-3. Update placeholders in workflow 03
-4. Activate workflows in this order:
-   - `01 - Restaurant development inbox` (optional, for testing)
-   - `02 - AI conversation` (optional, mock mode)
-   - `06 - AI integrated conversation` (main AI workflow)
-   - `03 - Meta test bridge` (connects WhatsApp to AI)
-
-## Backend API Configuration.   ![alt text](image.png)
-
-Set these environment variables in the backend API service:
-
-| Variable | Description |
-|----------|-------------|
-| `Automation__MetaBridgeUrl` | `https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/meta-bridge` |
-| `Automation__MetaBridgeToken` | Same token as `restaurantMetaBridge03` Header Value |
-
-## Testing the Flow
-
-1. **Direct API test**:
-   ```bash
-   curl -X POST https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/ai-integrated \
-     -H "Content-Type: application/json" \
-     -H "X-Webhook-Token: YOUR_TOKEN" \
-     -d '{"whatsAppId": "233501234567", "text": "hello"}'
-   ```
-
-2. **WhatsApp test**:
-   Send a message to your test phone number. The flow:
-   - Meta sends webhook to ASP.NET Core
-   - ASP.NET Core forwards to n8n Meta Bridge
-   - n8n calls AI Integrated workflow
-   - Response sent back through Meta API
-
-## Webhook Endpoints
-
-| Endpoint | Description |
-|----------|-------------|
-| `/webhook/restaurant-dev/inbox` | Development inbox (workflow 01) |
-| `/webhook/restaurant-dev/ai-conversation` | Mock AI (workflow 02) |
-| `/webhook/restaurant-dev/meta-bridge` | WhatsApp bridge (workflow 03) |
-| `/webhook/restaurant-dev/cart` | Cart operations (workflow 04) |
-| `/webhook/restaurant-dev/checkout` | Checkout (workflow 05) |
-| `/webhook/restaurant-dev/ai-integrated` | Full AI (workflow 06) |
-
-## Troubleshooting
-
-### n8n not responding
-- Check if the Render service is sleeping (free tier)
-- Ping `/healthz` to wake it up
-
-### Groq API errors
-- Verify API key is correct
-- Check rate limits at console.groq.com
-
-### Cart operations failing
-- Ensure `API_BASE_URL` environment variable is set
-- Verify backend API is running
-
-### Meta webhook not working
-- Check Meta App webhook configuration
-- Verify `Automation__MetaBridgeToken` matches n8n credential
+| Symptom | Check |
+| --- | --- |
+| no reply | dashboard → Failed events; API logs for `Meta` |
+| `backend_unavailable` from 06 | is the API awake; does the API service credential match `Automation__SharedSecret` |
+| 404 from a webhook | the workflow is not published |
+| `meta_token_expired` | temporary Meta tokens last about a day; update the n8n credential and `Meta__AccessToken` |
+| "Our assistant is busy" | Groq failed or is rate limited; keywords still work |
+| assistant stays silent | a person has the chat: hand it back under Waiting for staff |

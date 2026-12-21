@@ -33,3 +33,25 @@ services:
     value: https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/meta-bridge
   - key: Automation__MetaBridgeToken
     sync: false
+  - key: Cors__Origins__0
+    sync: false
+  - key: Paystack__SecretKey
+    sync: false
+  - key: Cloudinary__CloudName
+    sync: false
+  - key: Cloudinary__ApiKey
+    sync: false
+  - key: Cloudinary__ApiSecret
+    sync: false
+  - key: Meta__AccessToken
+    sync: false
+  - key: Meta__GraphVersion
+    sync: false
+  - key: Automation__SharedSecret
+    sync: false
+  - key: Automation__NotificationsUrl
+    value: https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/order-notification
+  - key: Automation__StaffAlertsUrl
+    value: https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/staff-alert
+  - key: Proxy__TrustForwardedHeaders
+    value: 'true'

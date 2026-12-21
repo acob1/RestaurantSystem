@@ -1,19 +1,48 @@
-# Phase 1 API contract
+# API
 
-| Method | Path | Result |
+Base path `/api/v1`. OpenAPI is at `/openapi/v1.json` in development. Money is integer pesewas (`…Minor`). Lists take `page` and `pageSize` (1–100).
+
+## Signing in
+
+- **Staff** send `Authorization: Bearer <token>` from `POST /auth/login`. Tokens last 8 hours, are stored only as hashes, and stop working on sign-out or when the account's password, roles or status change.
+- **n8n** sends `X-Restaurant-Service-Token`, equal to `Automation__SharedSecret`. It can act for customers but can never approve payments, change order status, read chats or change settings.
+
+An endpoint without a declared permission is owner-only. A test lists every public endpoint and fails if another appears.
+
+| Area | Who | Endpoints |
 | --- | --- | --- |
-| GET | /health/live | 200 process alive |
-| GET | /health/ready | 200 migrated database query works; 503 otherwise |
-| GET | /api/v1/system/status | phase, test mode, GHS, implemented/planned features |
-| GET | /api/v1/restaurant | restaurant DTO or 404 if not configured |
-| GET | /api/v1/menu/categories | category DTO array |
-| GET | /api/v1/menu/items?page=1&pageSize=20 | paginated item DTOs; max pageSize 100 |
-| GET | /openapi/v1.json | development-only OpenAPI |
-| GET | /api/v1/webhooks/whatsapp | Meta test challenge; echoes the challenge only when mode and configured verify token match |
-| POST | /api/v1/webhooks/whatsapp | Meta test webhook; validates raw-body HMAC, stores allowlisted text message once, acknowledges signed status events |
+| Public | anyone | `/health/live`, `/health/ready`, `GET /system/status`, `GET /restaurant`, `GET /menu/categories`, `GET /menu/items[/{id}]`, `POST /auth/login`, signed `/webhooks/whatsapp` and `/webhooks/paystack` |
+| Account | all staff | `GET /auth/me`, `POST /auth/logout`, `POST /auth/password`, `GET /overview` (revenue only for Owner, Manager, Finance) |
+| Orders | all staff, n8n | `GET /orders?status=A,B&search=`, `/orders/{id}`, `/orders/number/{number}`, `/orders/{id}/history`, `/orders/{id}/payments` |
+| Kitchen steps | Owner, Manager, Kitchen | `PATCH /orders/{id}/status` (Accepted, Preparing, Ready, OutForDelivery, Completed only) |
+| Cancel | Owner, Manager, Support | `POST /orders/{id}/cancel` |
+| Ordering | n8n, Owner, Manager, Support | `/customers/{id}/cart…`, `POST /customers/{id}/checkout`, `GET /customers/{id}/orders`, `POST /payments/initialize`, `/payments/{id}`, `/payments/{id}/check`, `/payments/evidence`, `/payments/details` |
+| Payment review | Owner, Finance | `/payments/reviews…`, `POST /payments/reviews/{id}/decision`, `GET /payments/evidence/{id}/access`, `DELETE /payments/evidence/{id}`, `/payments/{id}/transactions`, `/payments/{id}/refund`, `/payments/reconciliation…` |
+| Customers and chats | Owner, Manager, Support | `/customers…`, `/customers/{id}/conversation`, `/conversations/handoffs`, `/conversations/session/{id}/{messages,handoff,reply,resolve}`. `POST /conversations/session` is also open to n8n |
+| Menu | Owner, Manager | categories, items, images, promotions. Kitchen can also list items and switch availability |
+| Settings | Owner, Manager | `GET`/`PUT /settings`; only Owner: `PUT /settings/payment-details` |
+| Staff and audit | Owner | `/staff`, `/audit` |
+| Reports | Owner, Manager, Finance, n8n | `GET /reports?from=&to=` |
+| Events | Owner, Manager | `GET /internal/events`, `POST /internal/events/{id}/retry`. n8n can list, and run `POST /internal/maintenance` |
+| Assistant | n8n only | `POST /assistant/context`, `POST /assistant/turn` |
 
-Public catalog endpoints contain only catalog data and coarse operational state. No staff, customer, financial, secret, receipt, or webhook information is exposed by reads. The sole write endpoint is the signed, test-mode Meta webhook; it stores a bounded inbox event, not a business order or payment. Staff authentication and policy authorization are prerequisites for later administrative APIs. See [Meta milestone](automation-milestone-03.md).
+The paths refine the brief's starting contract: carts belong to a customer, and one `decision` endpoint replaces separate approve and reject.
 
-Validation errors return 400 ProblemDetails, unexpected failures 500 ProblemDetails, unavailable readiness 503. Catalog reads share a process-wide fixed-window 120 requests/minute limit (429 on rejection). Replace it with deployment-aware/per-client limits once trusted proxy identity and authentication are implemented. No detailed DB exception is returned by the health endpoint.
+## Errors
 
-GET menu items exposes integer `priceMinor`, never floating financial calculations. Queries are EF parameterized, no-tracking and bounded/paginated with stable sorting. OpenAPI is generated from real endpoints. Future paths from the brief are deliberately unimplemented rather than returning success stubs.
+Problem details with an `error` sentence: 400 rule or validation, 401 not signed in, 403 wrong role, 404 missing, 409 conflict, 429 too many requests, 500 unexpected (no internal detail).
+
+## Order and payment rules
+
+- `AwaitingConfirmation → AwaitingPayment → (PaymentUnderReview) → Paid → Accepted → Preparing → Ready → (OutForDelivery) → Completed`. Orders can also be cancelled, expire or be refunded.
+- Only payment code sets Paid, PaymentUnderReview and Refunded.
+- Checkout re-checks prices, availability, stock and opening hours in one transaction. Order numbers come from a daily database counter.
+- Every status change writes history, an audit entry and a notification event in the same transaction.
+
+## First owner
+
+```sh
+OWNER_EMAIL=… OWNER_NAME=… OWNER_PASSWORD=… dotnet run --project backend/src/Restaurant.API -- --create-owner
+```
+
+It refuses when an active owner exists. Passwords need at least 12 characters.

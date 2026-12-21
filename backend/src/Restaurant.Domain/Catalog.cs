@@ -7,498 +7,286 @@ public sealed class RestaurantProfile
     public string Currency { get; private set; } = "GHS";
     public string TimeZone { get; private set; } = "Africa/Accra";
     public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow;
+    public void Rename(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 160) throw new ArgumentException("Restaurant name must contain 1–160 characters.");
+        Name = name.Trim();
+    }
+}
+
+/// <summary>Opening time for one weekday. Closing earlier than opening means past midnight; equal times mean open all day.</summary>
+public sealed record DayHours(DayOfWeek Day, TimeOnly Opens, TimeOnly Closes, bool Closed);
+
+public sealed class RestaurantSettings
+{
+    public Guid Id { get; private set; } = Guid.NewGuid();
+    public long DeliveryFeeMinor { get; private set; } = 1500;
+    public bool DeliveryEnabled { get; private set; } = true;
+    public bool OrderingPaused { get; private set; }
+    public string PickupAddress { get; private set; } = "Accra Kitchen, Osu";
+    public int PaymentWindowMinutes { get; private set; } = 120;
+    public string BankName { get; private set; } = "";
+    public string BankAccountNumber { get; private set; } = "";
+    public string BankAccountName { get; private set; } = "";
+    public string MoMoNumber { get; private set; } = "";
+    public string MoMoName { get; private set; } = "";
+    public IReadOnlyList<DayHours> OpeningHours { get; private set; } =
+        Enum.GetValues<DayOfWeek>().Select(x => new DayHours(x, new(10, 0), new(22, 0), false)).ToList();
+    public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
+
+    public void UpdateOperations(long deliveryFeeMinor, bool deliveryEnabled, bool orderingPaused, string pickupAddress, int paymentWindowMinutes, IReadOnlyList<DayHours> hours)
+    {
+        if (deliveryFeeMinor is < 0 or > 1_000_000) throw new ArgumentOutOfRangeException(nameof(deliveryFeeMinor), "Delivery fee must be 0–1000000 pesewas.");
+        if (string.IsNullOrWhiteSpace(pickupAddress) || pickupAddress.Length > 300) throw new ArgumentException("Pickup address must contain 1–300 characters.");
+        if (paymentWindowMinutes is < 10 or > 2880) throw new ArgumentOutOfRangeException(nameof(paymentWindowMinutes), "Payment window must be 10–2880 minutes.");
+        if (hours.Count != 7 || hours.Select(x => x.Day).Distinct().Count() != 7) throw new BusinessRuleException("Opening hours must list each weekday once.");
+        DeliveryFeeMinor = deliveryFeeMinor; DeliveryEnabled = deliveryEnabled; OrderingPaused = orderingPaused; PickupAddress = pickupAddress.Trim();
+        PaymentWindowMinutes = paymentWindowMinutes; OpeningHours = hours.OrderBy(x => x.Day).ToList(); UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    public void UpdatePaymentDetails(string bankName, string accountNumber, string accountName, string moMoNumber, string moMoName)
+    {
+        if (new[] { bankName, accountNumber, accountName, moMoNumber, moMoName }.Any(x => x.Length > 100)) throw new ArgumentException("Payment details must be at most 100 characters each.");
+        BankName = bankName.Trim(); BankAccountNumber = accountNumber.Trim(); BankAccountName = accountName.Trim();
+        MoMoNumber = moMoNumber.Trim(); MoMoName = moMoName.Trim(); UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    public bool IsOpen(DateTime localTime)
+    {
+        var time = TimeOnly.FromDateTime(localTime);
+        var today = OpeningHours.Single(x => x.Day == localTime.DayOfWeek);
+        if (!today.Closed && (today.Opens == today.Closes || (today.Opens < today.Closes ? time >= today.Opens && time < today.Closes : time >= today.Opens))) return true;
+        // The tail of yesterday's service when it runs past midnight.
+        var yesterday = OpeningHours.Single(x => x.Day == localTime.AddDays(-1).DayOfWeek);
+        return !yesterday.Closed && yesterday.Closes < yesterday.Opens && time < yesterday.Closes;
+    }
+}
+
+/// <summary>Last order number issued on a business day. Advanced atomically in the checkout transaction.</summary>
+public sealed class OrderNumberCounter
+{
+    public DateOnly Day { get; private set; }
+    public int Last { get; private set; }
 }
 
 public sealed class MenuCategory
 {
     public Guid Id { get; private set; } = Guid.NewGuid();
     public string Name { get; private set; } = "";
+    public int SortOrder { get; private set; }
     private MenuCategory() { }
-    public MenuCategory(string name)
+    public MenuCategory(string name, int sortOrder = 0) => Update(name, sortOrder);
+    public void Update(string name, int sortOrder)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100)
             throw new ArgumentException("Category name must contain 1–100 characters.", nameof(name));
-        Name = name.Trim();
+        Name = name.Trim(); SortOrder = sortOrder;
     }
 }
 
 public sealed class MenuItem
 {
+    public const long MaxPriceMinor = 100_000_000;
+    private readonly List<MenuVariant> _variants = [];
+    private readonly List<MenuAddon> _addons = [];
+
     public Guid Id { get; private set; } = Guid.NewGuid();
     public Guid CategoryId { get; private set; }
     public string Name { get; private set; } = "";
     public string Description { get; private set; } = "";
     public long PriceMinor { get; private set; }
     public bool Available { get; private set; } = true;
+    public string? Allergens { get; private set; }
+    public int? PreparationMinutes { get; private set; }
+    /// <summary>Null means stock is not tracked for this item.</summary>
+    public int? StockQuantity { get; private set; }
+    public Guid? ImageAssetId { get; private set; }
+    /// <summary>Removed items stay in the database because past orders refer to them.</summary>
+    public bool Archived { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
+    public IReadOnlyList<MenuVariant> Variants => _variants;
+    public IReadOnlyList<MenuAddon> Addons => _addons;
+
     private MenuItem() { }
-    public MenuItem(Guid categoryId, string name, string description, long priceMinor)
+    public MenuItem(Guid categoryId, string name, string description, long priceMinor) => Update(categoryId, name, description, priceMinor, null, null);
+
+    public void Update(Guid categoryId, string name, string description, long priceMinor, string? allergens, int? preparationMinutes)
     {
         if (categoryId == Guid.Empty) throw new ArgumentException("Category is required.");
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 160) throw new ArgumentException("Item name must contain 1–160 characters.");
         if (description.Length > 2000) throw new ArgumentException("Description is too long.");
-        if (priceMinor <= 0 || priceMinor > 100_000_000) throw new ArgumentOutOfRangeException(nameof(priceMinor));
-        CategoryId = categoryId; Name = name.Trim(); Description = description; PriceMinor = priceMinor;
+        if (allergens?.Length > 500) throw new ArgumentException("Allergens must be at most 500 characters.");
+        if (preparationMinutes is < 1 or > 600) throw new ArgumentOutOfRangeException(nameof(preparationMinutes), "Preparation time must be 1–600 minutes.");
+        CheckPrice(priceMinor);
+        CategoryId = categoryId; Name = name.Trim(); Description = description.Trim(); PriceMinor = priceMinor;
+        Allergens = string.IsNullOrWhiteSpace(allergens) ? null : allergens.Trim(); PreparationMinutes = preparationMinutes;
+        Touch();
     }
+
+    public void SetAvailability(bool available) { Available = available; Touch(); }
+    public void SetStock(int? quantity)
+    {
+        if (quantity is < 0 or > 1_000_000) throw new ArgumentOutOfRangeException(nameof(quantity), "Stock must be 0–1000000, or empty when not tracked.");
+        StockQuantity = quantity; Touch();
+    }
+    public void SetImage(Guid? assetId) { ImageAssetId = assetId; Touch(); }
+    public void Archive() { Archived = true; Available = false; Touch(); }
+
+    /// <summary>Replaces the option lists, keeping the identity of options that are only edited.</summary>
+    public void SetOptions(IReadOnlyCollection<MenuOption> variants, IReadOnlyCollection<MenuOption> addons)
+    {
+        if (variants.Count > 20 || addons.Count > 30) throw new BusinessRuleException("An item can have at most 20 sizes and 30 add-ons.");
+        foreach (var list in new[] { variants, addons })
+            if (list.Select(x => x.Name.Trim().ToLowerInvariant()).Distinct().Count() != list.Count)
+                throw new BusinessRuleException("Option names must be unique.");
+        _variants.RemoveAll(x => variants.All(v => v.Id != x.Id));
+        foreach (var option in variants)
+            if (_variants.FirstOrDefault(x => x.Id == option.Id) is { } existing) existing.Update(option.Name, option.PriceMinor, option.Available);
+            else _variants.Add(new MenuVariant(Id, option.Name, option.PriceMinor, option.Available));
+        _addons.RemoveAll(x => addons.All(v => v.Id != x.Id));
+        foreach (var option in addons)
+            if (_addons.FirstOrDefault(x => x.Id == option.Id) is { } existing) existing.Update(option.Name, option.PriceMinor, option.Available);
+            else _addons.Add(new MenuAddon(Id, option.Name, option.PriceMinor, option.Available));
+        Touch();
+    }
+
+    /// <summary>The single source of truth for what a configured dish costs right now.</summary>
+    public PricedSelection Price(Guid? variantId, IReadOnlyCollection<Guid> addonIds)
+    {
+        if (Archived || !Available || StockQuantity == 0) throw new BusinessRuleException($"{Name} is not available.");
+        MenuVariant? variant = null;
+        if (variantId is not null)
+        {
+            variant = _variants.FirstOrDefault(x => x.Id == variantId) ?? throw new BusinessRuleException($"That size is not offered for {Name}.");
+            if (!variant.Available) throw new BusinessRuleException($"{Name} ({variant.Name}) is not available.");
+        }
+        else if (_variants.Any(x => x.Available))
+            throw new BusinessRuleException($"Choose a size for {Name}: {string.Join(", ", _variants.Where(x => x.Available).Select(x => x.Name))}.");
+        var addons = new List<MenuAddon>();
+        foreach (var id in addonIds.Distinct())
+        {
+            var addon = _addons.FirstOrDefault(x => x.Id == id) ?? throw new BusinessRuleException($"That add-on is not offered for {Name}.");
+            if (!addon.Available) throw new BusinessRuleException($"{addon.Name} is not available.");
+            addons.Add(addon);
+        }
+        var labels = (variant is null ? [] : new[] { variant.Name }).Concat(addons.OrderBy(x => x.Name).Select(x => "+ " + x.Name)).ToArray();
+        return new((variant?.PriceMinor ?? PriceMinor) + addons.Sum(x => x.PriceMinor), labels.Length == 0 ? null : string.Join(", ", labels));
+    }
+
+    internal static void CheckPrice(long priceMinor, long minimum = 1)
+    {
+        if (priceMinor < minimum || priceMinor > MaxPriceMinor)
+            throw new ArgumentOutOfRangeException(nameof(priceMinor), $"Price must be {minimum}–{MaxPriceMinor} pesewas.");
+    }
+    private void Touch() => UpdatedAt = DateTimeOffset.UtcNow;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Customers
-// ─────────────────────────────────────────────────────────────────────────────
+public sealed record MenuOption(Guid? Id, string Name, long PriceMinor, bool Available);
+public sealed record PricedSelection(long UnitPriceMinor, string? Label);
 
-public sealed class Customer
+/// <summary>A size or version of a dish. Its price replaces the dish's base price.</summary>
+public sealed class MenuVariant
 {
     public Guid Id { get; private set; } = Guid.NewGuid();
-    public string WhatsAppId { get; private set; } = "";
-    public string? Name { get; private set; }
-    public string? Phone { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset? LastActiveAt { get; private set; }
-    private Customer() { }
-    public Customer(string whatsAppId)
-    {
-        if (string.IsNullOrWhiteSpace(whatsAppId) || whatsAppId.Length > 32)
-            throw new ArgumentException("WhatsApp ID must contain 1–32 characters.", nameof(whatsAppId));
-        WhatsAppId = whatsAppId;
-    }
-    public void UpdateProfile(string? name, string? phone)
-    {
-        if (name is not null && name.Trim().Length > 100) throw new ArgumentException("Name is too long.");
-        if (phone is not null && phone.Length > 20) throw new ArgumentException("Phone is too long.");
-        Name = name?.Trim();
-        Phone = phone;
-    }
-    public void RecordActivity() => LastActiveAt = DateTimeOffset.UtcNow;
-}
-
-public sealed class CustomerAddress
-{
-    public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid CustomerId { get; private set; }
-    public string Label { get; private set; } = "";
-    public string Address { get; private set; } = "";
-    public string? Landmark { get; private set; }
-    public double? Latitude { get; private set; }
-    public double? Longitude { get; private set; }
-    public bool IsDefault { get; private set; }
-    private CustomerAddress() { }
-    public CustomerAddress(Guid customerId, string label, string address, string? landmark = null)
-    {
-        if (customerId == Guid.Empty) throw new ArgumentException("Customer is required.");
-        if (string.IsNullOrWhiteSpace(label) || label.Length > 50) throw new ArgumentException("Label must be 1–50 characters.");
-        if (string.IsNullOrWhiteSpace(address) || address.Length > 500) throw new ArgumentException("Address must be 1–500 characters.");
-        if (landmark?.Length > 200) throw new ArgumentException("Landmark is too long.");
-        CustomerId = customerId; Label = label.Trim(); Address = address.Trim(); Landmark = landmark?.Trim();
-    }
-    public void SetLocation(double lat, double lng) { Latitude = lat; Longitude = lng; }
-    public void SetDefault(bool isDefault) => IsDefault = isDefault;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Cart (per-customer shopping cart)
-// ─────────────────────────────────────────────────────────────────────────────
-
-public sealed class Cart
-{
-    public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid CustomerId { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
-    private readonly List<CartItem> _items = [];
-    public IReadOnlyList<CartItem> Items => _items;
-    private Cart() { }
-    public Cart(Guid customerId)
-    {
-        if (customerId == Guid.Empty) throw new ArgumentException("Customer is required.");
-        CustomerId = customerId;
-    }
-    public CartItem AddItem(Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions = null)
-    {
-        if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be 1–50.");
-        var existing = _items.FirstOrDefault(x => x.MenuItemId == menuItemId && x.Instructions == instructions);
-        if (existing is not null)
-        {
-            existing.SetQuantity(existing.Quantity + quantity);
-            UpdatedAt = DateTimeOffset.UtcNow;
-            return existing;
-        }
-        var item = new CartItem(Id, menuItemId, name, unitPriceMinor, quantity, instructions);
-        _items.Add(item);
-        UpdatedAt = DateTimeOffset.UtcNow;
-        return item;
-    }
-    public void UpdateItemQuantity(Guid itemId, int quantity)
-    {
-        var item = _items.FirstOrDefault(x => x.Id == itemId) ?? throw new InvalidOperationException("Item not found.");
-        if (quantity < 1)
-        {
-            _items.Remove(item);
-        }
-        else
-        {
-            item.SetQuantity(quantity);
-        }
-        UpdatedAt = DateTimeOffset.UtcNow;
-    }
-    public void RemoveItem(Guid itemId)
-    {
-        var item = _items.FirstOrDefault(x => x.Id == itemId);
-        if (item is not null)
-        {
-            _items.Remove(item);
-            UpdatedAt = DateTimeOffset.UtcNow;
-        }
-    }
-    public void Clear()
-    {
-        _items.Clear();
-        UpdatedAt = DateTimeOffset.UtcNow;
-    }
-    public long SubtotalMinor => _items.Sum(x => x.LineTotalMinor);
-}
-
-public sealed class CartItem
-{
-    public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid CartId { get; private set; }
     public Guid MenuItemId { get; private set; }
     public string Name { get; private set; } = "";
-    public long UnitPriceMinor { get; private set; }
-    public int Quantity { get; private set; }
-    public string? Instructions { get; private set; }
-    public long LineTotalMinor => UnitPriceMinor * Quantity;
-    private CartItem() { }
-    public CartItem(Guid cartId, Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions)
+    public long PriceMinor { get; private set; }
+    public bool Available { get; private set; }
+    private MenuVariant() { }
+    internal MenuVariant(Guid menuItemId, string name, long priceMinor, bool available) { MenuItemId = menuItemId; Update(name, priceMinor, available); }
+    internal void Update(string name, long priceMinor, bool available)
     {
-        if (cartId == Guid.Empty) throw new ArgumentException("Cart is required.");
-        if (menuItemId == Guid.Empty) throw new ArgumentException("Menu item is required.");
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 160) throw new ArgumentException("Name must be 1–160 characters.");
-        if (unitPriceMinor <= 0) throw new ArgumentOutOfRangeException(nameof(unitPriceMinor));
-        if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity));
-        if (instructions?.Length > 500) throw new ArgumentException("Instructions too long.");
-        CartId = cartId; MenuItemId = menuItemId; Name = name; UnitPriceMinor = unitPriceMinor; Quantity = quantity;
-        Instructions = instructions?.Trim();
-    }
-    public void SetQuantity(int quantity)
-    {
-        if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity));
-        Quantity = quantity;
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 60) throw new ArgumentException("Size name must contain 1–60 characters.");
+        MenuItem.CheckPrice(priceMinor);
+        Name = name.Trim(); PriceMinor = priceMinor; Available = available;
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Orders
-// ─────────────────────────────────────────────────────────────────────────────
-
-public enum OrderStatus
-{
-    Draft,
-    AwaitingConfirmation,
-    AwaitingPayment,
-    PaymentUnderReview,
-    Paid,
-    Accepted,
-    Preparing,
-    Ready,
-    OutForDelivery,
-    Completed,
-    Cancelled,
-    Expired,
-    Refunded
-}
-
-public enum FulfillmentType { Pickup, Delivery }
-
-public sealed class Order
+/// <summary>An optional extra whose price is added to the dish. Free extras are allowed.</summary>
+public sealed class MenuAddon
 {
     public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid CustomerId { get; private set; }
-    public string OrderNumber { get; private set; } = "";
-    public OrderStatus Status { get; private set; } = OrderStatus.Draft;
-    public FulfillmentType Fulfillment { get; private set; } = FulfillmentType.Pickup;
-    public string? DeliveryAddress { get; private set; }
-    public string? DeliveryLandmark { get; private set; }
-    public long SubtotalMinor { get; private set; }
-    public long DeliveryFeeMinor { get; private set; }
-    public long DiscountMinor { get; private set; }
-    public long TotalMinor { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset? PaidAt { get; private set; }
-    public DateTimeOffset? CompletedAt { get; private set; }
-    public string? Notes { get; private set; }
-    private readonly List<OrderItem> _items = [];
-    public IReadOnlyList<OrderItem> Items => _items;
-
-    private Order() { }
-
-    public Order(Guid customerId, string orderNumber, FulfillmentType fulfillment)
+    public Guid MenuItemId { get; private set; }
+    public string Name { get; private set; } = "";
+    public long PriceMinor { get; private set; }
+    public bool Available { get; private set; }
+    private MenuAddon() { }
+    internal MenuAddon(Guid menuItemId, string name, long priceMinor, bool available) { MenuItemId = menuItemId; Update(name, priceMinor, available); }
+    internal void Update(string name, long priceMinor, bool available)
     {
-        if (customerId == Guid.Empty) throw new ArgumentException("Customer is required.");
-        if (string.IsNullOrWhiteSpace(orderNumber) || orderNumber.Length > 30) throw new ArgumentException("Order number invalid.");
-        CustomerId = customerId;
-        OrderNumber = orderNumber;
-        Fulfillment = fulfillment;
-    }
-
-    public OrderItem AddItem(Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions = null)
-    {
-        if (Status != OrderStatus.Draft) throw new InvalidOperationException("Cannot modify finalized order.");
-        var item = new OrderItem(Id, menuItemId, name, unitPriceMinor, quantity, instructions);
-        _items.Add(item);
-        RecalculateTotals();
-        return item;
-    }
-
-    public void SetDeliveryDetails(string address, string? landmark, long deliveryFeeMinor)
-    {
-        if (Fulfillment != FulfillmentType.Delivery) throw new InvalidOperationException("Not a delivery order.");
-        if (string.IsNullOrWhiteSpace(address) || address.Length > 500) throw new ArgumentException("Address invalid.");
-        DeliveryAddress = address.Trim();
-        DeliveryLandmark = landmark?.Trim();
-        DeliveryFeeMinor = deliveryFeeMinor;
-        RecalculateTotals();
-    }
-
-    public void ApplyDiscount(long discountMinor)
-    {
-        if (discountMinor < 0 || discountMinor > SubtotalMinor) throw new ArgumentOutOfRangeException(nameof(discountMinor));
-        DiscountMinor = discountMinor;
-        RecalculateTotals();
-    }
-
-    private void RecalculateTotals()
-    {
-        SubtotalMinor = _items.Sum(x => x.LineTotalMinor);
-        TotalMinor = SubtotalMinor + DeliveryFeeMinor - DiscountMinor;
-        UpdatedAt = DateTimeOffset.UtcNow;
-    }
-
-    public void SetNotes(string? notes)
-    {
-        if (notes?.Length > 1000) throw new ArgumentException("Notes too long.");
-        Notes = notes?.Trim();
-    }
-
-    private static readonly Dictionary<OrderStatus, OrderStatus[]> ValidTransitions = new()
-    {
-        [OrderStatus.Draft] = [OrderStatus.AwaitingConfirmation, OrderStatus.Cancelled],
-        [OrderStatus.AwaitingConfirmation] = [OrderStatus.AwaitingPayment, OrderStatus.Cancelled],
-        [OrderStatus.AwaitingPayment] = [OrderStatus.PaymentUnderReview, OrderStatus.Paid, OrderStatus.Cancelled, OrderStatus.Expired],
-        [OrderStatus.PaymentUnderReview] = [OrderStatus.Paid, OrderStatus.AwaitingPayment, OrderStatus.Cancelled],
-        [OrderStatus.Paid] = [OrderStatus.Accepted, OrderStatus.Cancelled, OrderStatus.Refunded],
-        [OrderStatus.Accepted] = [OrderStatus.Preparing, OrderStatus.Cancelled, OrderStatus.Refunded],
-        [OrderStatus.Preparing] = [OrderStatus.Ready, OrderStatus.Cancelled, OrderStatus.Refunded],
-        [OrderStatus.Ready] = [OrderStatus.OutForDelivery, OrderStatus.Completed, OrderStatus.Cancelled, OrderStatus.Refunded],
-        [OrderStatus.OutForDelivery] = [OrderStatus.Completed, OrderStatus.Cancelled, OrderStatus.Refunded],
-        [OrderStatus.Completed] = [OrderStatus.Refunded],
-        [OrderStatus.Cancelled] = [],
-        [OrderStatus.Expired] = [],
-        [OrderStatus.Refunded] = []
-    };
-
-    public void TransitionTo(OrderStatus newStatus, string? reason = null)
-    {
-        if (!ValidTransitions[Status].Contains(newStatus))
-            throw new InvalidOperationException($"Cannot transition from {Status} to {newStatus}.");
-        Status = newStatus;
-        UpdatedAt = DateTimeOffset.UtcNow;
-        if (newStatus == OrderStatus.Paid) PaidAt = DateTimeOffset.UtcNow;
-        if (newStatus is OrderStatus.Completed or OrderStatus.Cancelled or OrderStatus.Refunded) CompletedAt = DateTimeOffset.UtcNow;
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 60) throw new ArgumentException("Add-on name must contain 1–60 characters.");
+        MenuItem.CheckPrice(priceMinor, 0);
+        Name = name.Trim(); PriceMinor = priceMinor; Available = available;
     }
 }
 
-public sealed class OrderItem
+public sealed class Promotion
+{
+    public Guid Id { get; private set; } = Guid.NewGuid();
+    public string Name { get; private set; } = "";
+    public int PercentOff { get; private set; }
+    public long MinimumSubtotalMinor { get; private set; }
+    public DateTimeOffset StartsAt { get; private set; }
+    public DateTimeOffset EndsAt { get; private set; }
+    public bool Active { get; private set; }
+    private Promotion() { }
+    public Promotion(string name, int percentOff, long minimumSubtotalMinor, DateTimeOffset startsAt, DateTimeOffset endsAt, bool active) =>
+        Update(name, percentOff, minimumSubtotalMinor, startsAt, endsAt, active);
+    public void Update(string name, int percentOff, long minimumSubtotalMinor, DateTimeOffset startsAt, DateTimeOffset endsAt, bool active)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100) throw new ArgumentException("Promotion name must contain 1–100 characters.");
+        // A 100% discount would create an order with nothing to pay, which no payment method can settle.
+        if (percentOff is < 1 or > 90) throw new ArgumentOutOfRangeException(nameof(percentOff), "Discount must be 1–90 percent.");
+        if (minimumSubtotalMinor < 0) throw new ArgumentOutOfRangeException(nameof(minimumSubtotalMinor), "Minimum subtotal cannot be negative.");
+        if (endsAt <= startsAt) throw new ArgumentException("The promotion must end after it starts.");
+        Name = name.Trim(); PercentOff = percentOff; MinimumSubtotalMinor = minimumSubtotalMinor;
+        StartsAt = startsAt.ToUniversalTime(); EndsAt = endsAt.ToUniversalTime(); Active = active;
+    }
+    /// <summary>Discount in pesewas, rounded down so the customer is never credited a fraction that does not exist.</summary>
+    public long DiscountFor(long subtotalMinor, DateTimeOffset now) =>
+        Active && now >= StartsAt && now < EndsAt && subtotalMinor >= MinimumSubtotalMinor ? subtotalMinor * PercentOff / 100 : 0;
+}
+
+public enum ReservationState { Reserved, Committed, Released }
+
+public sealed class InventoryReservation
 {
     public Guid Id { get; private set; } = Guid.NewGuid();
     public Guid OrderId { get; private set; }
     public Guid MenuItemId { get; private set; }
-    public string Name { get; private set; } = "";
-    public long UnitPriceMinor { get; private set; }
     public int Quantity { get; private set; }
-    public string? Instructions { get; private set; }
-    public long LineTotalMinor => UnitPriceMinor * Quantity;
-    private OrderItem() { }
-    public OrderItem(Guid orderId, Guid menuItemId, string name, long unitPriceMinor, int quantity, string? instructions)
-    {
-        if (orderId == Guid.Empty) throw new ArgumentException("Order is required.");
-        if (menuItemId == Guid.Empty) throw new ArgumentException("Menu item is required.");
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 160) throw new ArgumentException("Name invalid.");
-        if (unitPriceMinor <= 0) throw new ArgumentOutOfRangeException(nameof(unitPriceMinor));
-        if (quantity < 1 || quantity > 50) throw new ArgumentOutOfRangeException(nameof(quantity));
-        if (instructions?.Length > 500) throw new ArgumentException("Instructions too long.");
-        OrderId = orderId; MenuItemId = menuItemId; Name = name; UnitPriceMinor = unitPriceMinor; Quantity = quantity;
-        Instructions = instructions?.Trim();
-    }
-}
-
-public sealed class OrderStatusHistory
-{
-    public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid OrderId { get; private set; }
-    public OrderStatus FromStatus { get; private set; }
-    public OrderStatus ToStatus { get; private set; }
-    public string? Reason { get; private set; }
-    public string? ChangedBy { get; private set; }
-    public DateTimeOffset ChangedAt { get; private set; } = DateTimeOffset.UtcNow;
-    private OrderStatusHistory() { }
-    public OrderStatusHistory(Guid orderId, OrderStatus from, OrderStatus to, string? reason = null, string? changedBy = null)
-    {
-        OrderId = orderId; FromStatus = from; ToStatus = to; Reason = reason; ChangedBy = changedBy;
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Payments
-// ─────────────────────────────────────────────────────────────────────────────
-
-public enum PaymentMethod { Paystack, MoMo, BankTransfer }
-public enum PaymentStatus { Pending, Processing, Verified, Failed, Cancelled, Refunded }
-
-public sealed class PaymentAttempt
-{
-    public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid OrderId { get; private set; }
-    public string Reference { get; private set; } = "";
-    public PaymentMethod Method { get; private set; }
-    public PaymentStatus Status { get; private set; } = PaymentStatus.Pending;
-    public long AmountMinor { get; private set; }
-    public string Currency { get; private set; } = "GHS";
-    public string? ExternalReference { get; private set; }
-    public string? CheckoutUrl { get; private set; }
+    public ReservationState State { get; private set; } = ReservationState.Reserved;
     public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset? ExpiresAt { get; private set; }
-    public DateTimeOffset? VerifiedAt { get; private set; }
-    public string? FailureReason { get; private set; }
-    private PaymentAttempt() { }
-    public PaymentAttempt(Guid orderId, string reference, PaymentMethod method, long amountMinor, TimeSpan? expiry = null)
+    private InventoryReservation() { }
+    public InventoryReservation(Guid orderId, Guid menuItemId, int quantity)
     {
-        if (orderId == Guid.Empty) throw new ArgumentException("Order is required.");
-        if (string.IsNullOrWhiteSpace(reference) || reference.Length > 100) throw new ArgumentException("Reference invalid.");
-        if (amountMinor <= 0) throw new ArgumentOutOfRangeException(nameof(amountMinor));
-        OrderId = orderId; Reference = reference; Method = method; AmountMinor = amountMinor;
-        if (expiry.HasValue) ExpiresAt = DateTimeOffset.UtcNow.Add(expiry.Value);
-    }
-    public void SetCheckoutUrl(string url, string? externalRef = null)
-    {
-        CheckoutUrl = url; ExternalReference = externalRef; Status = PaymentStatus.Processing; UpdatedAt = DateTimeOffset.UtcNow;
-    }
-    public void MarkVerified(string externalRef)
-    {
-        ExternalReference = externalRef; Status = PaymentStatus.Verified; VerifiedAt = DateTimeOffset.UtcNow; UpdatedAt = DateTimeOffset.UtcNow;
-    }
-    public void MarkFailed(string reason)
-    {
-        FailureReason = reason; Status = PaymentStatus.Failed; UpdatedAt = DateTimeOffset.UtcNow;
-    }
-    public void MarkCancelled() { Status = PaymentStatus.Cancelled; UpdatedAt = DateTimeOffset.UtcNow; }
-}
-
-public sealed class PaymentEvidence
-{
-    public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid PaymentAttemptId { get; private set; }
-    public string CloudinaryPublicId { get; private set; } = "";
-    public string CloudinaryAssetId { get; private set; } = "";
-    public string CloudinaryUrl { get; private set; } = "";
-    public string FileHash { get; private set; } = "";
-    public string? OcrText { get; private set; }
-    public string? OcrTransactionRef { get; private set; }
-    public long? OcrAmountMinor { get; private set; }
-    public DateTimeOffset UploadedAt { get; private set; } = DateTimeOffset.UtcNow;
-    private PaymentEvidence() { }
-    public PaymentEvidence(Guid paymentAttemptId, string publicId, string assetId, string url, string hash)
-    {
-        PaymentAttemptId = paymentAttemptId;
-        CloudinaryPublicId = publicId;
-        CloudinaryAssetId = assetId;
-        CloudinaryUrl = url;
-        FileHash = hash;
-    }
-    public void SetOcrResults(string? text, string? transactionRef, long? amount)
-    {
-        OcrText = text; OcrTransactionRef = transactionRef; OcrAmountMinor = amount;
+        if (quantity < 1) throw new ArgumentOutOfRangeException(nameof(quantity));
+        OrderId = orderId; MenuItemId = menuItemId; Quantity = quantity;
     }
 }
 
-public sealed class PaymentReview
+public enum MediaKind { MenuImage, Receipt }
+
+/// <summary>Identifiers of a file held by Cloudinary. Receipts never carry a stored URL.</summary>
+public sealed class MediaAsset
 {
     public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid PaymentAttemptId { get; private set; }
-    public Guid? EvidenceId { get; private set; }
-    public string? ReviewedBy { get; private set; }
-    public bool? Approved { get; private set; }
-    public string? Notes { get; private set; }
+    public MediaKind Kind { get; private set; }
+    public string PublicId { get; private set; } = "";
+    public string AssetId { get; private set; } = "";
+    public string ResourceType { get; private set; } = "image";
+    public string DeliveryType { get; private set; } = "";
+    public string Format { get; private set; } = "";
+    public long Bytes { get; private set; }
+    public string Sha256 { get; private set; } = "";
+    public string? PublicUrl { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset? ReviewedAt { get; private set; }
-    private PaymentReview() { }
-    public PaymentReview(Guid paymentAttemptId, Guid? evidenceId = null)
+    public DateTimeOffset? DeletedAt { get; private set; }
+    private MediaAsset() { }
+    public MediaAsset(MediaKind kind, string publicId, string assetId, string deliveryType, string format, long bytes, string sha256, string? publicUrl)
     {
-        PaymentAttemptId = paymentAttemptId; EvidenceId = evidenceId;
+        if (kind == MediaKind.Receipt && publicUrl is not null) throw new ArgumentException("Receipts must not have a public URL.");
+        Kind = kind; PublicId = publicId; AssetId = assetId; DeliveryType = deliveryType; Format = format; Bytes = bytes; Sha256 = sha256; PublicUrl = publicUrl;
     }
-    public void Approve(string reviewedBy, string? notes = null)
-    {
-        ReviewedBy = reviewedBy; Approved = true; Notes = notes; ReviewedAt = DateTimeOffset.UtcNow;
-    }
-    public void Reject(string reviewedBy, string? notes = null)
-    {
-        ReviewedBy = reviewedBy; Approved = false; Notes = notes; ReviewedAt = DateTimeOffset.UtcNow;
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Conversations (AI session tracking)
-// ─────────────────────────────────────────────────────────────────────────────
-
-public enum ConversationState { Active, Idle, HandedOff, Closed }
-
-public sealed class ConversationSession
-{
-    public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid CustomerId { get; private set; }
-    public ConversationState State { get; private set; } = ConversationState.Active;
-    public string? CurrentIntent { get; private set; }
-    public Guid? ActiveCartId { get; private set; }
-    public Guid? ActiveOrderId { get; private set; }
-    public DateTimeOffset StartedAt { get; private set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset LastMessageAt { get; private set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset? EndedAt { get; private set; }
-    public string? HandoffReason { get; private set; }
-    private ConversationSession() { }
-    public ConversationSession(Guid customerId)
-    {
-        if (customerId == Guid.Empty) throw new ArgumentException("Customer is required.");
-        CustomerId = customerId;
-    }
-    public void UpdateIntent(string? intent) { CurrentIntent = intent; LastMessageAt = DateTimeOffset.UtcNow; }
-    public void LinkCart(Guid cartId) { ActiveCartId = cartId; }
-    public void LinkOrder(Guid orderId) { ActiveOrderId = orderId; ActiveCartId = null; }
-    public void HandOff(string reason)
-    {
-        State = ConversationState.HandedOff; HandoffReason = reason; LastMessageAt = DateTimeOffset.UtcNow;
-    }
-    public void Resume() { State = ConversationState.Active; LastMessageAt = DateTimeOffset.UtcNow; }
-    public void Close() { State = ConversationState.Closed; EndedAt = DateTimeOffset.UtcNow; }
-    public void MarkIdle() { State = ConversationState.Idle; }
-}
-
-public enum MessageDirection { Inbound, Outbound }
-
-public sealed class ConversationMessage
-{
-    public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid SessionId { get; private set; }
-    public MessageDirection Direction { get; private set; }
-    public string Content { get; private set; } = "";
-    public string? Intent { get; private set; }
-    public string? ExternalMessageId { get; private set; }
-    public DateTimeOffset Timestamp { get; private set; } = DateTimeOffset.UtcNow;
-    private ConversationMessage() { }
-    public ConversationMessage(Guid sessionId, MessageDirection direction, string content, string? intent = null, string? externalId = null)
-    {
-        if (sessionId == Guid.Empty) throw new ArgumentException("Session is required.");
-        if (string.IsNullOrWhiteSpace(content) || content.Length > 4000) throw new ArgumentException("Content invalid.");
-        SessionId = sessionId; Direction = direction; Content = content; Intent = intent; ExternalMessageId = externalId;
-    }
+    public void MarkDeleted() { DeletedAt = DateTimeOffset.UtcNow; PublicUrl = null; }
 }

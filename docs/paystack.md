@@ -1,7 +1,20 @@
-# Payments plan (Phase 6)
+# Payments
 
-Phase 1 refuses live mode and implements no payment endpoints. No payment credentials are required for local foundation tests. Paystack integration must use its official HTTP API with test keys, unique server-generated references, server-owned totals, raw-body HMAC-SHA512 signature validation using constant-time comparison, and independent verify requests before financial mutation.
+## Paystack (test mode only)
 
-Verification must compare success state, reference, transaction ID, integer amount, GHS, test environment, expected attempt/order, order eligibility and prior confirmation. Persist unique provider identifiers and transaction/outbox changes atomically. Redirects never verify payments. Duplicate/delayed/expired/incorrect-amount results must have explicit reconciliation outcomes and tests. Manual screenshots/OCR remain candidates, with independent trusted funds verification or explicit server-restricted simulated approval.
+1. `POST /payments/initialize` creates a unique reference and a checkout link for the order's stored total.
+2. Paystack calls `POST /webhooks/paystack`. The API checks the signature over the raw body and stores the event before answering.
+3. The API asks Paystack for the transaction and compares status, amount, currency, reference and test environment. Only then are payment, order and stock updated, in one transaction.
+4. Anything that does not fit (wrong amount, paid twice, paid after expiry or cancellation) goes to **Payment review → Reconciliation**.
 
-Before implementation, verify current official Paystack API/webhook documentation and pin test fixtures. Do not turn this plan into an AI or n8n financial decision.
+Returning from the checkout page never confirms a payment. Missed webhooks are found by the maintenance run, or when the customer says they have paid.
+
+Set `Paystack__SecretKey=sk_test_…`, and in Paystack's test settings the webhook address `https://YOUR-API/api/v1/webhooks/paystack`. `Paystack__WebhookSecret` is needed only for the newer timestamped signature. Customers have no email address, so set `Paystack__CustomerEmail` if Paystack rejects the placeholder `@example.com` address.
+
+## Mobile Money and bank transfer
+
+Enter made-up details in Settings while testing. The customer sends a photo; it waits for Finance, who either enters the transfer reference and exact amount seen in the restaurant's account, or marks a simulated approval. A photo alone never approves anything, and a transfer reference can be used only once.
+
+## Refunds
+
+Started from an order or reconciliation by Owner or Finance. Paystack refunds are recorded before Paystack is called, so a lost answer is looked up instead of refunding twice. Manual refunds need the reference of the money sent back, or a simulated mark.

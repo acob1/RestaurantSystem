@@ -1,17 +1,31 @@
-# n8n automation: current checkpoint
+# Workflows
 
-The development order is now automation first. [automation/README.md](../automation/README.md) contains the executable local/Neon/Render setup and first webhook contract. Existing business database, .NET API and Angular files are retained.
+n8n moves messages; the API makes every decision. All files import inactive and store no execution data.
 
-The image remains pinned at Community Edition 2.44.7. The standalone Compose project uses its own PostgreSQL service and volumes; the hosted n8n service uses a dedicated Neon database with verified TLS. `automation/render.yaml` deploys only n8n on Render Free, leaving the existing three-service Blueprint intact.
+| File | Brief's workflow | Job |
+| --- | --- | --- |
+| `01-development-inbox` | none | first checkpoint. Do not reimport |
+| `02-ai-conversation` | none | mock conversation. Do not reimport |
+| `03-meta-test-bridge` | 01 incoming messages | API → 06 → WhatsApp test number |
+| `04-cart-operations`, `05-checkout` | 04, 05 | direct test access to cart and checkout; not used by the chat |
+| `06-ai-integrated` | 02 conversation, 03 menu, 04 cart, 05 checkout, 06 Paystack link, 11 tracking, 12 handoff | classify with Groq, let the API act and answer |
+| `07-order-notifications` | 07 payment notices, 11 tracking | deliver customer messages |
+| `08-staff-alerts` | 09 review, 10 kitchen, 12 handoff | alert one staff number, without customer details |
+| `09-event-recovery` | 13 recovery | every 15 minutes, `POST /internal/maintenance` |
+| `10-daily-report` | 14 reporting | 21:30 Accra time |
 
-`01-development-inbox.json` remains the hosted, published first workflow. It uses supported Webhook, If and Respond to Webhook nodes, Header Auth stored as an encrypted n8n credential, strict simulated-message validation, bounded payloads, and explicit success/error responses. Message bodies are not retained. It makes no business writes or outbound provider calls; repeated IDs return the same acknowledgement.
+The brief's workflow 08 (receipts) runs in the API, because n8n must not handle payment evidence.
 
-`02-ai-conversation.json` is a separate workflow, now published on hosted n8n. It uses an encrypted Groq Bearer Auth credential, a reviewable system prompt, and fixed mock Ghanaian menu data. It validates the model's structured intent/SKUs and computes demo prices in minor units. It makes no business write or outbound WhatsApp call. See [milestone 02](automation-milestone-02.md) for import steps, local tests and the hosted real Groq checks.
+Edit 03 in `automation/scripts/build-meta-workflow.mjs` and 06 to 10 in `build-platform-workflows.mjs`, then run `npm run build:meta` or `build:platform` in `automation/`. Tests fail if a file and its builder differ.
 
-`03-meta-test-bridge.json` is a separate inactive-on-import test workflow. It accepts authenticated dispatch from the ASP.NET signed Meta callback, calls workflow 02, and can use Meta's test number to reply only to one configured recipient. It has been tested with disposable fake Groq and fake Meta servers; it is **not** published on the hosted instance or connected to a real Meta test number. See [milestone 03](automation-milestone-03.md).
+## Contracts
 
-The integration test creates disposable PostgreSQL/n8n containers, imports/publishes this workflow, exercises real HTTP, and replaces the application container/user folder to verify PostgreSQL and encryption-key persistence. On Render, readiness and the authenticated webhook passed before and after an explicit service restart. See [automation evidence](automation-milestone-01.md) for actual results and account-dependent limits.
+- **06** receives `{whatsAppId, messageId, text}` and returns `{ok, silent, reply, intent}`. `silent` means a person has the chat. If Groq fails, keywords still handle menu, order status, payment checks, cart, hours and asking for a person.
+- **07 and 08** receive `{deliveryId, topic, to, text}` and return the same `deliveryId` with a `result`: `sent`, `refused` (safe to retry), `invalid`, or `unknown`. An unknown result is never repeated automatically; staff decide under **Failed events**.
 
-Next gate: configure business Neon and the API test deployment, then connect Meta's test number and verify one signed inbound and outbound exchange. No bulk workflow generation or live customer/payment processing is enabled.
+## Limits
 
-References: [database configuration](https://docs.n8n.io/hosting/configuration/environment-variables/database/), [Webhook](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/), [Server CLI](https://docs.n8n.io/hosting/cli-commands/).
+- WhatsApp allows free-form messages only within 24 hours of the customer's last message. Later notifications are skipped. Production needs approved templates.
+- Schedules in 09 and 10 do not run while a free n8n service sleeps.
+
+Setup: [n8n guide](n8n-setup.md).

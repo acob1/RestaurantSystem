@@ -22,8 +22,8 @@ test('third workflow is distinct, inactive and credential protected',()=>{
   assert.equal(exported.active,false);
   assert.equal(node('Authenticated internal test message').parameters.authentication,'headerAuth');
   assert.equal(node('Authenticated internal test message').credentials.httpHeaderAuth.name,'Restaurant Meta Bridge');
-  assert.equal(node('Call existing AI conversation').parameters.url,'https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/ai-conversation');
-  assert.equal(node('Call existing AI conversation').credentials.httpHeaderAuth.name,'Restaurant development webhook');
+  assert.equal(node('Call AI integrated conversation').parameters.url,'https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/ai-integrated');
+  assert.equal(node('Call AI integrated conversation').credentials.httpHeaderAuth.name,'Restaurant development webhook');
   assert.equal(node('Send via Meta test number').credentials.httpBearerAuth.name,'Restaurant Meta Test API');
   assert.ok(!JSON.stringify(exported).includes('gsk_'));
   assert.equal(exported.settings.saveDataSuccessExecution,'none');
@@ -40,8 +40,8 @@ test('all workflow connections resolve',()=>{
 test('bridge accepts only one configured test number and sender',()=>{
   const prepared=run('Validate test message',{body:input});
   assert.equal(prepared.valid,true);
-  assert.equal(prepared.aiRequest.customerId,'mock-meta-233201234567');
-  assert.equal(prepared.aiRequest.messageId.includes('.'),false);
+  assert.equal(prepared.aiRequest.whatsAppId,'233201234567');
+  assert.equal(prepared.aiRequest.messageId,input.messageId);
   assert.equal(prepared.aiRequest.text,'Hello');
   assert.equal(run('Validate test message',{body:{...input,messageId:'wamid.AB+/='}}).valid,true);
   for(const body of [{...input,senderWaId:'233209999999'},{...input,phoneNumberId:'0'},
@@ -57,11 +57,13 @@ test('only a successful bounded AI reply produces a Meta text request',()=>{
   assert.equal(valid.outbound.to,'233201234567');
   assert.equal(valid.outbound.text.body,'Akwaaba!');
   for(const response of [{statusCode:429,body:{}},{statusCode:200,body:{ok:false,reply:'bad'}},
-    {statusCode:200,body:{ok:true,reply:'x'.repeat(1001)}}]){
+    {statusCode:200,body:{ok:true,reply:'x'.repeat(4001)}}]){
     const bad=run('Prepare test reply',response,{'Validate test message':prepared});
     assert.equal(bad.sendable,false);
     assert.equal(bad.outbound,undefined);
   }
+  const silent=run('Prepare test reply',{statusCode:200,body:{ok:true,silent:true}},{'Validate test message':prepared});
+  assert.deepEqual([silent.sendable,silent.ok,silent.httpStatus],[false,true,200]);
   const rateLimited=run('Prepare test reply',{statusCode:503,body:{ok:false,error:'ai_rate_limited'}},{'Validate test message':prepared});
   assert.equal(rateLimited.error,'ai_rate_limited');
 });

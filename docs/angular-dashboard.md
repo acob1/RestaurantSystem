@@ -1,9 +1,25 @@
-# Angular dashboard
+# Dashboard
 
-Standalone Angular 22 application using built-in `@angular/build:application`, lazy-loaded Router features, HttpClient DTO service, Signals, RxJS polling every 30 seconds, typed Reactive Forms for filters, and Tailwind CSS v4 through PostCSS. Global CSS defines a responsive restaurant workspace with desktop sidebar and mobile navigation. No external image/font dependency is needed.
+Angular 22, in `frontend/restaurant-admin`. Pages load on demand; data comes only from the API.
 
-Overview reads live status, restaurant profile, and database readiness independently; unavailable database data never becomes fake revenue or orders. Menu displays backend categories/prices and bounded pages; search/category filters apply only to the current page and are labeled accordingly. Setup describes the local/hosted requirements. Future features are visibly scheduled, without clickable dead ends.
+| Page | Roles | What it does |
+| --- | --- | --- |
+| Overview | all | today's figures, what needs attention, recent orders; revenue trend and top dishes for Owner, Manager, Finance |
+| Orders | all | search, filter, details, history; next step and cancel by role; refund for Owner and Finance |
+| Kitchen | Owner, Manager, Kitchen | paid orders by step |
+| Payment review | Owner, Finance | receipts, approval, rejection, reconciliation, refunds |
+| Waiting for staff, Customers | Owner, Manager, Support | chats, replies, customer details |
+| Menu | Owner, Manager; Kitchen for availability | dishes, photos, sizes, extras, stock, categories, promotions |
+| Reports | Owner, Manager, Finance | daily figures and best sellers |
+| Failed events | Owner, Manager | messages that need a decision |
+| Settings | Owner, Manager | profile, hours, delivery, pause orders; payment details for Owner |
+| Staff, Audit log | Owner | accounts, roles, who changed what |
 
-`public/config.json` contains only `apiBaseUrl`. Empty selects same-origin proxy during development. `scripts/write-config.mjs` writes the public value during Render builds. Runtime validation requires HTTPS except loopback. An exact origin is configured server-side. No frontend environment file can authorize payments or contain secrets.
+Colours, spacing and component styles are in `src/styles.css`. The Geist font (open licence) is bundled, so nothing loads from another site. Icons are in `shared/components/icon.ts`.
 
-Authentication, guards, interceptors, logout, write forms, image uploads, finance confirmation, and operational dashboards follow their later phases. The foundation has no pretend staff session. Tests use TestBed with Vitest and HttpTestingController. Playwright smoke tests exercise a seeded real API at desktop/mobile widths.
+Useful to know in the code:
+
+- `core/services/live.ts` loads and polls. It pauses in hidden tabs and never starts a second request while one is running, so a sleeping server is not flooded.
+- `core/auth/auth.ts` copies the API's role rules for display only.
+- A form with a single `[formControl]` needs `(submit)="$event.preventDefault(); …"`. `(ngSubmit)` works only with `[formGroup]`.
+- `public/config.json` holds only the public API address, written by `scripts/write-config.mjs` on Render.

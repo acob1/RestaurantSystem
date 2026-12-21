@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Restaurant.Application;
 
@@ -22,13 +23,28 @@ public static class DependencyInjection
         services.AddScoped<ICatalogQueries, CatalogQueries>();
 
         // Infrastructure services
-        services.AddSingleton<ICloudinaryService, CloudinaryService>();
+        services.AddSingleton<IMediaStorage, CloudinaryStorage>();
+        services.TryAddSingleton(TimeProvider.System);
 
         // Business services
+        services.AddScoped<IStaffService, StaffService>();
         services.AddScoped<ICustomerService, CustomerService>();
+        services.AddScoped<IMenuService, MenuService>();
+        services.AddScoped<ISettingsService, SettingsService>();
         services.AddScoped<ICartService, CartService>();
         services.AddScoped<IOrderService, OrderService>();
         services.AddScoped<IPaymentService, PaymentService>();
+        services.AddScoped<IReceiptService, ReceiptService>();
+        services.AddScoped<IMaintenanceService, MaintenanceService>();
+        services.AddScoped<ReceiptInbox>();
+        services.AddScoped<IAssistantService, AssistantService>();
+        services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IReportService, ReportService>();
+        services.AddHttpClient<NotificationService>(x => x.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient<IPaymentGateway, PaystackGateway>(x => x.Timeout = TimeSpan.FromSeconds(15));
+        // Redirects are refused so the WhatsApp access token cannot be carried to another host.
+        services.AddHttpClient<IWhatsAppMedia, WhatsAppMedia>(x => x.Timeout = TimeSpan.FromSeconds(20))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         services.AddScoped<IConversationService, ConversationService>();
 
         return services;

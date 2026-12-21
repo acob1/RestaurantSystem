@@ -18,29 +18,33 @@ curl --fail http://localhost:5080/health/ready
 
 Use a secret manager or environment injection instead of shell history for real passwords. Hosted configuration refuses SSL modes other than VerifyFull. No certificate-validation bypass is used. The local-only default uses SSL Disable for Docker on loopback. Pool maximum is clamped to 10 and commands/timeouts are bounded.
 
-Phase 1 migrations create Restaurants, MenuCategories, and MenuItems. The Meta test migration adds `MetaWebhookEvents` to the **business** database, with a unique Meta message ID and a state/received-time index. It stores only allowlisted test-message text and dispatch state; it does not create an order or payment. Category names are unique; menu item category/name pairs are unique; positive bounded prices are enforced in PostgreSQL; category deletion is restricted; prices are bigint pesewas; menu concurrency uses PostgreSQL xmin. Restaurant reads deliberately use SingleOrDefault to enforce the current single-restaurant deployment assumption. Multi-restaurant tenancy requires an explicit tenant key/filter and membership authorization in a later design change.
+## Roles
 
-## Planned relational model
+Migrations run as the database owner. The API uses `restaurant_api_test`, whose rights are set by `database/scripts/grant-restaurant-api-access.sql`: no schema changes, no edits to the audit log or order history, no deletion of orders or payments. The integration tests run under these rights, and the script fails if a new table was forgotten.
 
-The following is the target design, **not a claim that these tables already exist**. Each later phase must add executable EF migrations and relational tests.
+## Tables
 
-| Aggregate | Tables and relationships | Constraints and indexes |
+| Area | Tables | Main protections |
 | --- | --- | --- |
-| Restaurant | Restaurants 1:1 RestaurantSettings; restaurant 1:N StaffUsers | unique staff normalized email; audit UTC timestamps; optimistic concurrency |
-| Staff access | Roles N:M StaffUsers through StaffUserRoles | unique role name, unique membership pair; finance permission policy |
-| Customers | Customers 1:N CustomerAddresses, ConversationSessions, Carts, Orders | unique normalized WhatsApp phone; scoped conversation access |
-| Catalog | MenuCategories 1:N MenuItems; items 1:N MenuVariants and MenuAddons | nonnegative bounded minor prices, unique category/name, no destructive order cascade |
-| Carts | Carts 1:N CartItems; items reference menu item/variant | quantity bounds, cart version, unique permitted line identity; expiry index |
-| Orders | Orders 1:N OrderItems and OrderStatusHistories | unique public reference; immutable price/name/add-on snapshots; customer/time and status/time indexes |
-| Payments | Orders 1:N PaymentAttempts; attempts 1:N PaymentTransactions, PaymentEvidence, PaymentReviews | unique provider reference and provider transaction ID; currency/amount/environment checks; separate state machine and concurrency |
-| Media | MediaAssets referenced by MenuItems and PaymentEvidence | provider asset ID uniqueness, receipt SHA-256 index, no public receipt URL |
-| Reviews | PaymentReviews reference attempt, evidence, reviewer staff | evidence assessment and independent verification recorded separately; transaction-reference duplicate detection |
-| Conversations | ConversationSessions 1:N ConversationMessages | unique provider message ID, session/version, support handoff state; retention index |
-| Events | WebhookEvents, OutboxEvents, NotificationDeliveries | unique source/event ID, unique delivery/event/channel key, lease/retry/next-attempt index, dead-letter metadata |
-| Inventory | InventoryReservations reference order and menu item/variant | positive reserved quantities, unique reservation key, expiry index, locked checkout transaction |
-| Audit | AuditLogs reference actor/resource IDs | append-only events, timestamp/actor/resource indexes; redact PII and secrets |
+| Staff | StaffUsers, Roles, StaffUserRoles, StaffSessions, AuditLogs | unique email; only hashes of tokens; audit is append-only |
+| Restaurant | Restaurants, RestaurantSettings, OrderNumberCounters | opening hours as JSON; one counter row per day |
+| Menu | MenuCategories, MenuItems, MenuVariants, MenuAddons, Promotions, MediaAssets | positive prices; dishes are archived, never deleted |
+| Customers | Customers, CustomerAddresses, ConversationSessions, ConversationMessages | unique WhatsApp id and message id |
+| Orders | Carts, CartItems, Orders, OrderItems, OrderStatusHistories, InventoryReservations | unique order number; name and price copied at checkout |
+| Payments | PaymentAttempts, PaymentTransactions, PaymentEvidences, PaymentReviews | unique references; a provider transaction counts once |
+| Events | MetaWebhookEvents, WebhookEvents, OutboxEvents, NotificationDeliveries | unique event ids, leases, retry times |
 
-Order and financial tables will use restrict/no-action deletion, immutable financial snapshots, explicit retention and anonymization. A checkout transaction will reserve inventory, persist an order and attempts, and write outbox events atomically. Confirmation will lock/check attempt and order, enforce uniqueness, compare amount/currency/reference/environment, transition states, and write history/outbox atomically. Public references will use a database-backed daily sequence with uniqueness; never `COUNT + 1`.
+Changes to one order always lock that order first, so staff, webhooks and expiry cannot conflict.
+
+## Changing the schema
+
+```sh
+cd backend && dotnet tool restore
+dotnet ef migrations add Name --project src/Restaurant.Infrastructure --startup-project src/Restaurant.API
+dotnet ef migrations script --idempotent --project src/Restaurant.Infrastructure --startup-project src/Restaurant.API
+```
+
+Paste the script output below the guard in `database/scripts/restaurant-business-dev.sql`, add new tables to the grants script, and extend `UpgradeTests`, which upgrades a database that already holds orders.
 
 Backups: use isolated `pg_dump` with a direct verified TLS connection, store encrypted off-platform, and restore into an isolated database. Verify row counts, migration history, and reconciliation invariants before accepting a backup. Neon free retention is not a substitute for a tested recovery procedure.
 

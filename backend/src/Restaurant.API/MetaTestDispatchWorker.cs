@@ -37,6 +37,12 @@ public sealed class MetaTestDispatchWorker(IServiceScopeFactory scopes, IHttpCli
             .OrderBy(x => x.ReceivedAt).Take(10).ToListAsync(cancellationToken);
         foreach (var item in pending)
         {
+            if (item is { MediaId: { } mediaId, MediaOutcome: null })
+            {
+                // Saved before the reply is requested, so the assistant can answer from what actually happened to the photo.
+                var result = await scope.ServiceProvider.GetRequiredService<ReceiptInbox>().Receive(item.SenderWaId, mediaId, cancellationToken);
+                await db.MetaWebhookEvents.Where(x => x.Id == item.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.MediaOutcome, result), cancellationToken);
+            }
             var claimed = await db.MetaWebhookEvents.Where(x => x.Id == item.Id && x.State == "Pending")
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.State, "Claimed"), cancellationToken);
             if (claimed != 1) continue;

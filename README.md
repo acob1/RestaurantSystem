@@ -1,12 +1,8 @@
 # Accra Kitchen · WhatsApp restaurant platform
 
-Phase 1 implementation of the attached build brief: .NET 10 Clean Architecture API, Angular 22 administration workspace, PostgreSQL migrations, isolated tests, and Render deployment configuration. All payments remain in test mode. This is a development foundation; it cannot accept orders or verify payments yet.
+Customers order through WhatsApp; staff run the restaurant from a web dashboard. .NET 10 API, Angular 22 dashboard, n8n, PostgreSQL.
 
-Foundation verification: **7 domain + 7 PostgreSQL API + 5 Angular + 2 Playwright tests passed**, with successful backend/Angular builds and migration. Render schema and Compose validation passed. The pinned n8n image built and n8n is live on Render Free with dedicated Neon persistence; the published development webhook passed authenticated checks before and after a Render restart. The API image build previously encountered registry errors. Business-Neon, API/dashboard hosting, and hosted CI checks remain pending. See [execution evidence](docs/testing.md).
-
-## Current priority: n8n automation
-
-The development order focuses on n8n before expanding the backend/dashboard. Existing application work is retained. The first automation milestone has a published authenticated development webhook on [Render](https://restaurant-n8n-5i1u.onrender.com), dedicated Neon persistence, 4 passing initial static checks and 15 passing disposable runtime checks. The rotated Neon password was verified through a direct certificate-checked connection and the hosted webhook. A separate [Groq mock-conversation workflow](docs/automation-milestone-02.md) passed 13 code tests, 14 disposable runtime checks and hosted real Groq greeting/menu/order/fallback checks. [Meta test integration](docs/automation-milestone-03.md) now has signed API ingress and a separate n8n bridge, tested locally with simulated events; hosted Meta setup is pending. The original local workspace uses http://localhost:5678; its Neon-backed counterpart on 5679 was stopped before Render started. The original application commands below still apply.
+**Test mode only.** Live payments are blocked in code, and free hosting is not suitable for real orders. The code is ahead of the hosted services: see [status](docs/implementation-status.md) and [how to deploy](docs/render-deployment.md).
 
 ## Run locally
 
@@ -18,6 +14,8 @@ export N8N_ENCRYPTION_KEY=local-development-key-never-use-hosted
 docker compose -f infrastructure/docker/docker-compose.yml up -d business-db
 dotnet restore backend/Restaurant.slnx
 dotnet run --project backend/src/Restaurant.API -- --migrate --seed
+# Once: create your sign-in. Use your own values; the password needs 12 or more characters.
+OWNER_EMAIL=you@example.com OWNER_NAME="Your name" OWNER_PASSWORD='choose-a-password' dotnet run --project backend/src/Restaurant.API -- --create-owner
 dotnet run --project backend/src/Restaurant.API
 ```
 
@@ -30,24 +28,26 @@ npm ci
 npm start
 ```
 
-Open http://localhost:4200. The API listens on http://localhost:5080; Angular proxies `/api` and `/health`. `/health/live` checks the process; `/health/ready` queries the migrated database. Development OpenAPI is `/openapi/v1.json`.
+Open http://localhost:4200 and sign in. Set the opening hours under Settings first: no orders are taken while closed. The API listens on http://localhost:5080; Angular proxies `/api` and `/health`. `/health/live` checks the process; `/health/ready` queries the migrated database. Development OpenAPI is `/openapi/v1.json`.
 
 The seed creates an example Ghanaian menu with test prices. No account or third-party credential is needed for local PostgreSQL development. To use Neon, follow [database setup](docs/database.md) and override `ConnectionStrings__DefaultConnection` in the API process. Never put it in Angular.
 
 ## Test
 
+Docker must be running. Tests create and remove their own databases and contact no outside service.
+
 ```sh
 dotnet test backend/Restaurant.slnx
+node --test automation/tests/*.test.mjs
+node automation/scripts/platform-integration-test.mjs   # WhatsApp message to reply, through real containers
 cd frontend/restaurant-admin
-npm test
 npm run test:coverage
 npm run build
-npx playwright install chromium
-# Requires seeded API running on port 5080; Playwright starts Angular.
-npm run e2e
+npx playwright install chromium && npm run e2e          # real API and database, desktop and mobile
+npm run e2e -- --serve                                  # only start the test API, on port 5090
 ```
 
-Integration tests use PostgreSQL Testcontainers and require Docker. They do not use EF InMemory. An optional `TEST_DATABASE_CONNECTION` must name an isolated database ending in `_test`. See [testing](docs/testing.md) for scope and actual execution evidence.
+To reset a local test database: `dotnet run --project backend/src/Restaurant.API -- --migrate --reset-test-database --seed`. It works only in development, on localhost, for a database whose name ends in `_test`. Results: [testing](docs/testing.md).
 
 ## Containers
 
@@ -56,7 +56,7 @@ export N8N_ENCRYPTION_KEY=local-development-key-never-use-hosted
 docker compose -f infrastructure/docker/docker-compose.yml build api
 docker compose -f infrastructure/docker/docker-compose.yml run --rm api --migrate --seed
 docker compose -f infrastructure/docker/docker-compose.yml up -d api
-# Optional n8n infrastructure; workflows arrive after the milestone gate.
+# Optional n8n.
 docker compose -f infrastructure/docker/docker-compose.yml --profile automation up -d n8n
 ```
 
@@ -75,7 +75,7 @@ backend/
   tests/Restaurant.IntegrationTests/
   Dockerfile
 frontend/restaurant-admin/        standalone Angular features, Vitest, Playwright
-automation/                      pinned n8n Dockerfile; Phase 3 workflow location
+automation/                      n8n image, workflows, their builders and tests
 infrastructure/docker/           local Compose
 infrastructure/render/           three-service Render Blueprint
 database/                        seed instructions and operational scripts
@@ -84,6 +84,6 @@ docs/                            architecture, setup, security, phase acceptance
 .github/workflows/ci.yml          build, unit, PostgreSQL integration, E2E, images
 ```
 
-[Architecture](docs/architecture.md) · [Phase 1 acceptance](docs/phase-1.md) · [Installation](docs/installation.md) · [Render](docs/render-deployment.md) · [Dependency compatibility](docs/dependencies.md) · [Implementation status](docs/implementation-status.md)
+Guides: [architecture](docs/architecture.md) · [API](docs/backend-api.md) · [dashboard](docs/angular-dashboard.md) · [payments](docs/paystack.md) · [images](docs/cloudinary.md) · [workflows](docs/n8n-workflows.md) · [n8n setup](docs/n8n-setup.md) · [database](docs/database.md) · [security](docs/security.md) · [deployment](docs/render-deployment.md) · [installation problems](docs/installation.md) · [versions](docs/dependencies.md) · [production gate](docs/production-checklist.md)
 
-The GitHub repository and dedicated automation Neon/Render deployment are configured. Business-Neon, Meta developer setup, Cloudinary account, and API/dashboard hosting require later account configuration. The local directory is the monorepo root; a redundant nested `restaurant-whatsapp-ai` directory is unnecessary.
+The `automation-milestone-*` and `phase-1` files are records of earlier checkpoints.

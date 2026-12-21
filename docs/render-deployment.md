@@ -1,23 +1,64 @@
-# Render deployment
+# Deployment
 
-The Blueprint is `infrastructure/render/render.yaml`; select this non-root path when creating it. It defines a static Angular site and two free Docker services. Auto deployment is off. Deploy from protected `main` only after CI succeeds and a maintainer explicitly starts deployment; configure branch protection to require all foundation checks. No deployment secrets are used in pull-request workflows.
+A test environment only. Free services sleep and must not take real orders.
 
-1. Create a GitHub repository and push the monorepo. These files do not create a remote repository.
-2. Create separate Neon business and automation databases/roles. Set the API Npgsql connection string with `SSL Mode=VerifyFull`. Set n8n PostgreSQL host/database/user/password independently, plus verified SSL and pool size 2.
-3. Create services from the Blueprint. Fill API CORS origin with the exact static-site HTTPS origin and `PUBLIC_API_BASE_URL` with the API HTTPS origin. CORS has no wildcard or credential authorization.
-4. Run business migrations once from a trusted workstation/CI administration context using direct Neon credentials: `ASPNETCORE_ENVIRONMENT=Staging dotnet run --project backend/src/Restaurant.API --no-launch-profile -- --migrate`. Do not seed staging with fixtures.
-5. Set n8n's stable `N8N_ENCRYPTION_KEY`, public `N8N_HOST` (hostname only), `WEBHOOK_URL`, and `N8N_EDITOR_BASE_URL` (HTTPS URLs). Save/recover the encryption key in a secret manager; never regenerate it during redeploy. Create the n8n owner account promptly. No n8n application credential goes in Angular.
-6. Deploy and verify `/health/live`, `/health/ready`, `/api/v1/system/status`, static deep links `/menu` and `/setup`, and n8n `/healthz`. Confirm a database restart is reported as not ready and recovers.
-7. Redeploy n8n and confirm workflows/credentials remain decryptable. This is the original Phase 1 plan; current automation and Meta test milestones are tracked separately below.
+The API and workflow 06 change together: between steps 4 and 6 WhatsApp replies will not work.
 
-For the later Meta **test-only** checkpoint, use the separate `backend/render.yaml` Blueprint and [Milestone 03](automation-milestone-03.md). Do not attach Meta to the n8n URL: the API must validate the raw signature and persist the event first. The API deployment and genuine Meta test-number exchange are not yet verified.
+> The currently hosted API has no sign-in on its admin endpoints. Suspend `restaurant-api-test` in Render until you reach step 4.
 
-The API responds on `0.0.0.0:$PORT`; n8n port is pinned to Render's default 10000. Angular uses Node 24.15, `npm ci`, the application builder, and publishes `dist/restaurant-admin/browser` with SPA fallback. It has no Node hosting process. `config.json` is public and holds only the API URL.
+## Update the existing environment
 
-## Validation levels
+**1. Merge.** Push the branch, open a pull request, wait for all checks, merge to `main`.
 
-Local: parse/validate Blueprint against Render's JSON schema; validate Compose; build both Dockerfiles; smoke-test API container with PostgreSQL. Remote: Render Blueprint validation API/CLI and an actual account deployment, HTTPS, origins, sleeping/restart behavior. Passing local validation never means a hosted deployment was tested. Record actual results in testing.md.
+**2. Database (Neon SQL Editor, project restaurant-business-dev, database `restaurant_business_dev`).** Create a Neon branch as a backup, then run as the owner:
+1. `database/scripts/restaurant-business-dev.sql`
+2. `database/scripts/create-restaurant-api-test-role.sql`, only if the role does not exist yet
+3. `database/scripts/grant-restaurant-api-access.sql`
 
-Free instances sleep and have ephemeral disks and memory limits. No receipt or application file may be stored locally. An inbox/outbox can only preserve events already committed to Neon. Later cold-start tests must deliver a signed webhook, stop n8n after commit, restart/redeploy, replay by event ID, and prove one financial effect and one deduplicated notification. Also test a request that times out before delivery and Meta retry behavior. None of that exists in Phase 1. Always-on API and automation plus persistent processing/reconciliation are required before real orders.
+Run 1 and 3 again after every release that adds a migration.
 
-References: [Blueprint schema and fields](https://render.com/docs/blueprint-spec), [n8n PostgreSQL environment](https://docs.n8n.io/hosting/configuration/environment-variables/database/), [n8n execution retention](https://docs.n8n.io/hosting/configuration/environment-variables/executions/).
+**3. Settings (Render, service `restaurant-api-test`).** Keep the existing values and add:
+
+| Setting | Value |
+| --- | --- |
+| `Automation__SharedSecret` | new random secret, for example from `openssl rand -hex 32` |
+| `Automation__NotificationsUrl` | `https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/order-notification` |
+| `Automation__StaffAlertsUrl` | `https://restaurant-n8n-5i1u.onrender.com/webhook/restaurant-dev/staff-alert` |
+| `Paystack__SecretKey` | your `sk_test_…` key |
+| `Cloudinary__CloudName`, `__ApiKey`, `__ApiSecret` | from Cloudinary |
+| `Meta__AccessToken`, `Meta__GraphVersion` | as in n8n; needed to download receipt photos |
+| `Cors__Origins__0` | the dashboard's address, without a trailing slash |
+| `Proxy__TrustForwardedHeaders` | `true` |
+
+**4. Deploy the API** and check `/health/ready`.
+
+**5. Create the owner** from your computer, once, with the pooled Neon connection string in your environment:
+
+```sh
+export ASPNETCORE_ENVIRONMENT=Staging Payments__AllowLivePayments=false Paystack__Mode=Test
+export ConnectionStrings__DefaultConnection='…;SSL Mode=VerifyFull'
+read -r OWNER_EMAIL; read -r OWNER_NAME; read -rs OWNER_PASSWORD; export OWNER_EMAIL OWNER_NAME OWNER_PASSWORD
+dotnet run --project backend/src/Restaurant.API --no-launch-profile -- --create-owner
+```
+
+**6. Update n8n:** [n8n guide](n8n-setup.md).
+
+**7. Dashboard.** Create a Render Static Site: root `frontend/restaurant-admin`, build `npm ci && node scripts/write-config.mjs && npm run build`, publish `dist/restaurant-admin/browser`, `NODE_VERSION=24.15.0`, `PUBLIC_API_BASE_URL` = the API address. Add a rewrite from `/*` to `/index.html` and the headers listed in `infrastructure/render/render.yaml`.
+
+**8. First use.** Sign in, set opening hours, pickup address and made-up payment details in Settings. The restaurant takes no orders outside its opening hours.
+
+**9. Paystack.** Set the test webhook to `https://YOUR-API/api/v1/webhooks/paystack`.
+
+A brand-new environment can instead use the Blueprint `infrastructure/render/render.yaml`, which defines all three services.
+
+## Check cold starts
+
+1. Place a test order and let both services sleep.
+2. Wake only the API and approve the payment in the dashboard.
+3. Wake n8n. Within a minute the customer message arrives once, and Failed events is empty.
+
+This works because messages are saved with the order change. A webhook that times out before reaching the API depends on Meta or Paystack sending it again; always-on hosting is required for real customers.
+
+## Going back
+
+Redeploy the previous commit in Render and restore the Neon branch. The old API cannot use the new workflows.

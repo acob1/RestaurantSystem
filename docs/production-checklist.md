@@ -1,14 +1,16 @@
-# Production gate — not authorized
+# Production gate: not authorized
 
-- [ ] Always-on API and automation; persistent event execution and reconciliation.
-- [ ] Phase 1 Neon/Render/GitHub gates verified and all later phase acceptance tests complete.
-- [ ] Staff sessions, finance policies, CSRF strategy, trusted proxy settings, role review.
-- [ ] WhatsApp production account and signed webhook smoke tests.
-- [ ] Explicit Paystack live authorization/activation and environment-specific credentials.
-- [ ] Verified receipt privacy, authorized access, retention and deletion.
-- [ ] Backup restoration tested, production Neon privileges and isolation reviewed.
-- [ ] Monitoring, alerts, audit review, incident response ownership.
-- [ ] Duplicate event replay, refunds, cancellation and delayed payment procedures.
-- [ ] Dependency/security scans, load tests, privacy/retention policies and staff training.
+Removing the test-only payment guard is a separate, reviewed code change. Nothing switches to live by itself.
 
-Free-tier deployment is a test environment and must not accept real customer orders. Removing the startup test-only guard is a separately reviewed production change; never change live mode automatically.
+- [ ] Always-on API and n8n; schedules confirmed running.
+- [ ] The test deployment has run real WhatsApp, Groq, Paystack test and Cloudinary exchanges without open problems.
+- [ ] WhatsApp production account, and approved message templates for updates after 24 hours.
+- [ ] The test-number allowlist in the API and workflows 03, 07, 08 and 10 replaced by a reviewed production design.
+- [ ] Paystack live activation, explicit authorization, separate credentials.
+- [ ] Staff trained to reconcile payments and to check the real account before approving.
+- [ ] Simulated approval removed or disabled.
+- [ ] Separate production Neon project, reviewed rights, and a backup actually restored.
+- [ ] Monitoring, alerts and someone responsible for incidents.
+- [ ] Security review, load test, dependency updates, multi-factor sign-in for owners.
+- [ ] Published privacy and retention policy; refund and cancellation terms.
+- [ ] Staff roles reviewed; unused accounts deactivated.

@@ -1,5 +1,7 @@
 # Phase 1 acceptance
 
+> Record of an earlier checkpoint. For current behaviour see [status](implementation-status.md).
+
 Objective: a test-only foundation with independently deployable API/dashboard/automation infrastructure. Architecture: Domain → no dependencies; Application → Domain; Infrastructure → Application; API composes everything. See architecture.md for system and hosting diagrams.
 
 Source: complete initial API, catalog model/query DTOs, EF configuration/migration, Angular overview/menu/setup, Dockerfiles, Compose, Render Blueprint, xUnit/WebApplicationFactory/Testcontainers, TestBed/Vitest, Playwright and GitHub Actions. Database changes are limited to the initial catalog/profile schema. `.env.example` documents public versus secret settings; staging/production remain Test.

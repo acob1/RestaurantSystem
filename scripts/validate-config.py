@@ -19,6 +19,13 @@ assert all(e.get('value')=='true' for e in n8n['envVars'] if e['key'] in ['DB_PO
 angular=json.loads((root/'frontend/restaurant-admin/angular.json').read_text())
 assert angular['projects']['restaurant-admin']['architect']['build']['options']['outputPath']=='dist/restaurant-admin'
 yaml.safe_load((root/'.github/workflows/ci.yml').read_text())
+test_api=yaml.safe_load((root/'backend/render.yaml').read_text())['services'][0]
+for service in (api,test_api):
+ env={e['key']:e for e in service['envVars']}
+ assert len(env)==len(service['envVars']),'duplicate setting'
+ assert env['Paystack__Mode']['value']=='Test' and env['Payments__AllowLivePayments']['value']=='false'
+ for key,entry in env.items():
+  if any(word in key for word in ('Secret','Token','ApiKey','ConnectionStrings')): assert entry.get('sync') is False and 'value' not in entry,key
 if args.schema:
  import jsonschema
  jsonschema.validate(blueprint,json.loads(Path(args.schema).read_text()))
