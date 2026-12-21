@@ -103,3 +103,10 @@ dl { margin: 0; } dl > div { display: flex; justify-content: space-between; gap:
 }
 @media (max-width: 560px) { h1 { font-size: 26px; } .panel { padding: 18px 16px; border-radius: 20px; } .cards { grid-template-columns: 1fr 1fr; gap: 10px; } .card { padding: 14px 16px; } .card > span { font-size: 14px; } .card strong { font-size: 24px; } .panel-head { flex-wrap: wrap; } .figure > strong { font-size: 28px; } .test-badge { padding: 10px 12px; } .trend { padding-left: 44px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Working indicator on buttons while a save or action runs (set aria-busy). */
+.button[aria-busy="true"]::before { content: ""; width: 18px; padding: 3px; aspect-ratio: 1; border-radius: 50%; background: #25b09b; flex: none;
+  --_m: conic-gradient(#0000 10%, #000), linear-gradient(#000 0 0) content-box; -webkit-mask: var(--_m); mask: var(--_m);
+  -webkit-mask-composite: source-out; mask-composite: subtract; animation: button-loader 1s infinite linear; }
+@keyframes button-loader { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .button[aria-busy="true"]::before { animation-duration: 3s; } }

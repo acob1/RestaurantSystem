@@ -14,7 +14,7 @@ const HELP: Record<Role, string> = { Owner: 'everything, including staff and pay
   <label>{{ editing() ? 'New password (leave empty to keep)' : 'First password' }}<input type="password" formControlName="password" maxlength="200" autocomplete="new-password"></label><app-field-error [show]="passwordBad()" text="Use at least 12 characters." />
   <fieldset><legend>Roles</legend>@for (role of roles; track role) {<label class="check"><input type="checkbox" [checked]="chosen().includes(role)" (change)="toggle(role)"> <span><strong>{{ role }}</strong>: {{ help[role] }}</span></label>}</fieldset><app-field-error [show]="noRole()" text="Choose at least one role." />
   @if (editing()) {<label class="check"><input type="checkbox" formControlName="active"> Account is active</label>}@if (action.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}@if (message(); as text) {<p class="notice" role="status">{{ text }}</p>}
-  <div class="actions"><button class="button primary" [disabled]="action.busy()">Save account</button>@if (editing()) {<button type="button" class="button secondary" (click)="reset()">Cancel</button>}</div></form></div>` })
+  <div class="actions"><button class="button primary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null">Save account</button>@if (editing()) {<button type="button" class="button secondary" (click)="reset()">Cancel</button>}</div></form></div>` })
 export class StaffPage {
   private readonly api = inject(Api);
   readonly roles = ROLES; readonly help = HELP;

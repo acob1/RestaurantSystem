@@ -13,7 +13,7 @@ import { FieldError } from '../../shared/components/state';
   <app-field-error [show]="form.controls.next.touched && form.controls.next.invalid" text="Use at least 12 characters." />
   @if (action.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}
   <p class="muted">You will be signed out everywhere and asked to sign in again.</p>
-  <button class="button primary" [disabled]="action.busy()">Change password</button></form>` })
+  <button class="button primary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null">Change password</button></form>` })
 export class Account {
   readonly auth = inject(Auth);
   private readonly api = inject(Api);

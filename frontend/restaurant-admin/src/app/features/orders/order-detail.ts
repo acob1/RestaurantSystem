@@ -14,7 +14,7 @@ import { cancellable, nextStep } from './progress';
 <app-state [source]="view" />
 @if (view.data(); as data) { @let order = data.order;
   <div class="page-heading"><div><h1>{{ order.orderNumber }}</h1><p><app-chip [value]="order.status" /> {{ order.fulfillment | label }} · placed {{ order.createdAt | when }}</p></div>
-    <div class="actions">@if (step(); as next) { @if (auth.can('progress')) {<button type="button" class="button primary" [disabled]="action.busy()" (click)="move()">{{ next.text }}</button>} }
+    <div class="actions">@if (step(); as next) { @if (auth.can('progress')) {<button type="button" class="button primary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null" (click)="move()">{{ next.text }}</button>} }
       @if (canCancel() && !cancelling()) {<button type="button" class="button secondary" (click)="cancelling.set(true)">Cancel order</button>}</div></div>
   @if (action.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}
   @if (cancelling()) {<form class="panel form" (submit)="$event.preventDefault(); cancel()"><h2>Cancel this order?</h2>

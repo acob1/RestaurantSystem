@@ -13,7 +13,7 @@ const inOrder = (group: AbstractControl) => { const { from, until } = group.valu
   <div class="pair"><label>Percent off<input type="number" min="1" max="90" formControlName="percentOff"></label><label>Minimum order (GHS)<input formControlName="minimum" inputmode="decimal"></label></div><app-field-error [show]="form.controls.percentOff.invalid" text="Use a percentage from 1 to 90." />
   <div class="pair"><label>First day<input type="date" formControlName="from"></label><label>Last day<input type="date" formControlName="until"></label></div><app-field-error [show]="form.hasError('dates')" text="The last day must not be before the first day." />
   <label class="check"><input type="checkbox" formControlName="active"> Switched on</label>@if (problem(); as text) {<small class="field-error" role="alert">{{ text }}</small>}@if (action.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}
-  <div class="actions"><button class="button primary" [disabled]="action.busy()">Save promotion</button>@if (editing()) {<button type="button" class="button secondary" (click)="reset()">Cancel</button>}</div></form></div>` })
+  <div class="actions"><button class="button primary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null">Save promotion</button>@if (editing()) {<button type="button" class="button secondary" (click)="reset()">Cancel</button>}</div></form></div>` })
 export class Promotions {
   private readonly api = inject(Api);
   readonly promotions = new Live(() => this.api.promotions()); readonly action = new Action();

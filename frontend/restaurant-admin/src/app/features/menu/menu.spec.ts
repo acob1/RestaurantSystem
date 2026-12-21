@@ -94,10 +94,11 @@ describe('Categories', () => {
     http.expectOne(`${API}/menu/categories`).flush([]); view.update();
     view.type('[formcontrolname=name]', ' Rice Dishes '); view.click('Save category'); view.update();
     expect(view.text()).toContain('Saving…');
+    expect(view.button('Saving…')?.getAttribute('aria-busy')).toBe('true');
     const request = http.expectOne(r => r.method === 'POST' && r.url === `${API}/menu/categories`);
     expect(request.request.body).toMatchObject({ name: 'Rice Dishes' });
     request.flush({ id: 'c1', name: 'Rice Dishes', sortOrder: 0 }); view.update();
     http.expectOne(`${API}/menu/categories`).flush([{ id: 'c1', name: 'Rice Dishes', sortOrder: 0 }]); view.update();
-    expect(view.text()).toContain('Rice Dishes saved.'); expect(view.text()).toContain('Save category');
+    expect(view.text()).toContain('Rice Dishes saved.'); expect(view.text()).toContain('Save category'); expect(view.button('Save category')?.hasAttribute('aria-busy')).toBe(false);
   });
 });

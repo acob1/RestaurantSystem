@@ -14,7 +14,7 @@ import { FieldError } from '../../shared/components/state';
   <label>Password<input type="password" formControlName="password" autocomplete="current-password" [attr.aria-invalid]="bad('password')"></label>
   <app-field-error [show]="bad('password')" text="Enter your password." />
   @if (action.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}
-  <button class="button primary" [disabled]="action.busy()">{{ action.busy() ? 'Signing in…' : 'Sign in' }}</button>
+  <button class="button primary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null">{{ action.busy() ? 'Signing in…' : 'Sign in' }}</button>
   <p class="muted">Accounts are created by the restaurant owner.</p>
 </form></main>` })
 export class Login {
