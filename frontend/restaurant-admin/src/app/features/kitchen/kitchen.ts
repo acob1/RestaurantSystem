@@ -17,7 +17,7 @@ interface Ticket { summary: OrderSummary; order: Order; }
   @for (ticket of column.tickets; track ticket.summary.id) {<article class="ticket"><header><strong>{{ ticket.summary.orderNumber }}</strong><span>{{ ticket.summary.fulfillment }}</span></header>
     <ul>@for (item of ticket.order.items; track item.id) {<li><b>{{ item.quantity }} ×</b> {{ item.name }}@if (item.options) {<small>{{ item.options }}</small>}@if (item.instructions) {<em>“{{ item.instructions }}”</em>}</li>}</ul>
     @if (ticket.order.notes) {<p class="muted">{{ ticket.order.notes }}</p>}<small class="muted">Paid {{ ticket.order.paidAt | when }}</small>
-    @if (step(ticket.summary); as next) {<button type="button" class="button primary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null" [attr.aria-label]="next.text + ' ' + ticket.summary.orderNumber" (click)="move(ticket)">{{ next.text }}</button>}</article>}</section>}</div>}` })
+    @if (step(ticket.summary); as next) {<button type="button" class="button primary" [disabled]="action.busy()" [attr.aria-busy]="action.busyFor(ticket.summary.id) || null" [attr.aria-label]="next.text + ' ' + ticket.summary.orderNumber" (click)="move(ticket)">{{ next.text }}</button>}</article>}</section>}</div>}` })
 export class Kitchen {
   private readonly api = inject(Api);
   private known = new Map<string, Order>();
@@ -35,5 +35,5 @@ export class Kitchen {
       return rows.length ? forkJoin(rows) : of([]);
     }), map(all => all.sort((a, b) => (a.order.paidAt ?? '').localeCompare(b.order.paidAt ?? ''))), tap(all => { this.known = new Map(all.map(x => [x.summary.id, x.order])); }));
   }
-  move(ticket: Ticket) { const next = nextStep(ticket.summary); if (next) this.action.run(this.api.moveOrder(ticket.summary.id, next.to), () => this.tickets.reload()); }
+  move(ticket: Ticket) { const next = nextStep(ticket.summary); if (next) this.action.run(this.api.moveOrder(ticket.summary.id, next.to), () => this.tickets.reload(), ticket.summary.id); }
 }

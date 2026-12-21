@@ -26,7 +26,7 @@ const GROUPS: { title: string; links: Link[] }[] = [
         @for (link of group.links; track link.path) {@let waiting = count(link);<a [routerLink]="link.path" routerLinkActive="active" [routerLinkActiveOptions]="{exact: link.path === '/'}" ariaCurrentWhenActive="page" [attr.aria-description]="waiting ? waiting + ' waiting' : null" (click)="navOpen.set(false)"><app-icon [name]="link.icon" /> {{ link.text }}@if (waiting) {<b class="count" aria-hidden="true">{{ waiting }}</b>}</a>}}
     </nav>
     <div class="sidebar-bottom">@if (auth.staff(); as me) {<a class="me" routerLink="/account" (click)="navOpen.set(false)"><span class="avatar" aria-hidden="true">{{ me.displayName | initials }}</span><span><strong>{{ me.displayName }}</strong><small>{{ me.roles.join(', ') }}</small></span></a>}
-      <button type="button" class="icon-button" aria-label="Sign out" title="Sign out" (click)="auth.logout()"><app-icon name="exit" /></button></div>
+      <button type="button" class="icon-button" aria-label="Sign out" title="Sign out" [disabled]="auth.leaving()" [attr.aria-busy]="auth.leaving() || null" (click)="auth.logout()"><app-icon name="exit" /></button></div>
   </aside>
   @if (navOpen()) {<div class="backdrop" (click)="navOpen.set(false)"></div>}
   <div class="main-shell">

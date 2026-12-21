@@ -75,7 +75,10 @@ describe('Kitchen', () => {
     http.expectOne(`${API}/orders/o1`).flush(order()); http.expectOne(`${API}/orders/o2`).flush(order({ id: 'o2', status: 'Ready' })); view.update();
     expect(view.element.querySelector('[aria-label=New]')!.textContent).toContain('2 ×');
     expect(view.element.querySelector('[aria-label=Ready]')!.textContent).toContain('Send out for delivery');
-    view.click('Accept order RST-20261220-0001'); http.expectOne(`${API}/orders/o1/status`).flush(order({ status: 'Accepted' }));
+    view.click('Accept order RST-20261220-0001');
+    expect(view.button('Accept order RST-20261220-0001')?.getAttribute('aria-busy')).toBe('true');
+    expect(view.button('Send out for delivery RST-20261220-0002')?.getAttribute('aria-busy')).toBeFalsy();
+    http.expectOne(`${API}/orders/o1/status`).flush(order({ status: 'Accepted' }));
     list(http).flush(page([summary({ status: 'Accepted' })])); http.expectNone(`${API}/orders/o1`); view.update();
     expect(view.element.querySelector('[aria-label=Accepted]')!.textContent).toContain('RST-20261220-0001');
   });

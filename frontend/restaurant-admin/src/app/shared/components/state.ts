@@ -6,7 +6,7 @@ import { label } from '../pipes/pipes';
 @Component({ selector: 'app-state', template: `
 @if (source().error(); as error) {
   <div class="notice warning" role="alert"><p><strong>{{ source().data() ? 'This may be out of date.' : 'This could not be loaded.' }}</strong> {{ error }}</p>
-    <button type="button" class="button secondary" (click)="source().reload()" [disabled]="source().loading()">Try again</button></div>
+    <button type="button" class="button secondary" (click)="source().reload()" [disabled]="source().loading()" [attr.aria-busy]="source().loading() || null">Try again</button></div>
 } @else if (source().loading() && !source().data()) {
   <div role="status" class="skeleton"><span class="sr-only">Loading…</span>@for (line of [1, 2, 3, 4]; track line) {<div></div>}</div>
 } @else if (empty()) {

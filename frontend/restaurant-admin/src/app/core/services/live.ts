@@ -34,11 +34,15 @@ export class Live<T> {
 export class Action {
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
+  /** Which row's request is running, so only that row's button shows the loader. */
+  private readonly key = signal<string | null>(null);
   private readonly destroy = inject(DestroyRef);
-  run<T>(request: Observable<T>, done: (value: T) => void) {
+  busyFor(key: string) { return this.busy() && this.key() === key; }
+  run<T>(request: Observable<T>, done: (value: T) => void, key: string | null = null) {
     if (this.busy()) return;
     this.busy.set(true);
+    this.key.set(key);
     this.error.set(null);
-    request.pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({ next: done, error: (error: unknown) => this.error.set(explain(error)) });
+    request.pipe(takeUntilDestroyed(this.destroy), finalize(() => { this.busy.set(false); this.key.set(null); })).subscribe({ next: done, error: (error: unknown) => this.error.set(explain(error)) });
   }
 }

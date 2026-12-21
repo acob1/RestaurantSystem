@@ -9,8 +9,8 @@ import { WhenPipe } from '../../shared/pipes/pipes';
 <ol class="chat" aria-label="Conversation">@for (message of messages.data() ?? []; track message.id) {<li [class.ours]="message.direction === 'Outbound'"><p>{{ message.content }}</p><small>{{ message.direction === 'Outbound' ? 'Restaurant' : 'Customer' }} · {{ message.timestamp | when }}</small></li>}</ol>
 @if (withStaff()) {<form class="form" (submit)="$event.preventDefault(); send()"><label>Your reply<textarea rows="3" maxlength="1000" [formControl]="text"></textarea></label>
   <p class="muted">WhatsApp only delivers replies within 24 hours of the customer's last message.</p>
-  <div class="actions"><button class="button primary" [disabled]="action.busy() || text.invalid" [attr.aria-busy]="action.busy() || null">Send reply</button><button type="button" class="button secondary" [disabled]="action.busy()" (click)="finish()">Hand back to assistant</button></div></form>}
-@else {<button type="button" class="button secondary" [disabled]="action.busy()" (click)="take()">Take over this chat</button>}
+  <div class="actions"><button class="button primary" [disabled]="action.busy() || text.invalid" [attr.aria-busy]="action.busy() || null">Send reply</button><button type="button" class="button secondary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null" (click)="finish()">Hand back to assistant</button></div></form>}
+@else {<button type="button" class="button secondary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null" (click)="take()">Take over this chat</button>}
 @if (action.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}` })
 export class Chat {
   readonly sessionId = input.required<string>(); readonly withStaff = input.required<boolean>();

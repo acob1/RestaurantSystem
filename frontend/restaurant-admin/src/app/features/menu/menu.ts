@@ -24,7 +24,7 @@ import { Promotions } from './promotions';
   @if (shown().length) {<div class="table-scroll"><table><thead><tr><th>Dish</th><th>Category</th><th>Price</th><th>Stock</th><th>Availability</th>@if (canEdit) {<th><span class="sr-only">Actions</span></th>}</tr></thead><tbody>
     @for (item of shown(); track item.id) {<tr><td><div class="dish">@if (item.imageUrl) {<img [src]="item.imageUrl" alt="" loading="lazy">}<div><strong>{{ item.name }}</strong><small>{{ item.description }}</small>@if (item.variants.length) {<small>Sizes: {{ names(item.variants) }}</small>}@if (item.addons.length) {<small>Extras: {{ names(item.addons) }}</small>}</div></div></td>
       <td>{{ categoryName(item.categoryId) }}</td><td>{{ item.priceMinor | money }}</td><td>{{ item.stockQuantity ?? 'Not tracked' }}</td>
-      <td><app-chip [value]="item.available ? 'Available' : 'Unavailable'" /> <button type="button" class="link" [disabled]="action.busy()" [attr.aria-label]="(item.available ? 'Mark unavailable: ' : 'Mark available: ') + item.name" (click)="toggle(item)">{{ item.available ? 'Mark unavailable' : 'Mark available' }}</button></td>
+      <td><app-chip [value]="item.available ? 'Available' : 'Unavailable'" /> <button type="button" class="link" [disabled]="action.busy()" [attr.aria-busy]="action.busyFor(item.id) || null" [attr.aria-label]="(item.available ? 'Mark unavailable: ' : 'Mark available: ') + item.name" (click)="toggle(item)">{{ item.available ? 'Mark unavailable' : 'Mark available' }}</button></td>
       @if (canEdit) {<td><button type="button" class="button secondary" [attr.aria-label]="'Edit ' + item.name" (click)="editing.set(item)">Edit</button></td>}</tr>}</tbody></table></div>}
   @if (view.data(); as data) { @if (data.menu.total > data.menu.pageSize) {<app-pager [page]="data.menu.pageNumber" [size]="data.menu.pageSize" [total]="data.menu.total" (move)="page.set($event); view.reload()" />} }</section>}` })
 export class Menu {
@@ -41,5 +41,5 @@ export class Menu {
   categoryName(id: string) { return this.view.data()?.categories.find(x => x.id === id)?.name ?? 'Uncategorized'; }
   open(tab: 'dishes' | 'categories' | 'promotions') { this.tab.set(tab); this.close(); }
   close() { this.editing.set(null); this.view.reload(); }
-  toggle(item: MenuItem) { this.action.run(this.api.setAvailability(item.id, !item.available), () => this.view.reload()); }
+  toggle(item: MenuItem) { this.action.run(this.api.setAvailability(item.id, !item.available), () => this.view.reload(), item.id); }
 }

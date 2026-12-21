@@ -13,7 +13,7 @@ import { MoneyPipe } from '../../shared/pipes/pipes';
     @if (!form.controls.simulated.value) {<label>Transaction reference of the money you sent back<input formControlName="reference" maxlength="100"></label>}}
   @if (missing()) {<small class="field-error" role="alert">Enter the transaction reference, or mark this as simulated.</small>}
   @if (action.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}
-  <div class="actions"><button class="button danger" [disabled]="action.busy()">Confirm refund</button><button type="button" class="button secondary" (click)="open.set(false)">Close</button></div></form>}` })
+  <div class="actions"><button class="button danger" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null">Confirm refund</button><button type="button" class="button secondary" (click)="open.set(false)">Close</button></div></form>}` })
 export class Refund {
   readonly paymentId = input.required<string>(); readonly online = input.required<boolean>(); readonly amountMinor = input.required<number>();
   readonly done = output<void>();

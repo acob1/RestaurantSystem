@@ -23,7 +23,8 @@ describe('Menu', () => {
   });
   it('switches availability', async () => {
     http = configure(['Kitchen']); const view = await render(Menu);
-    load([item()]); view.update(); view.click('Mark unavailable: Jollof rice');
+    load([item(), item({ id: 'm2', name: 'Waakye' })]); view.update(); view.click('Mark unavailable: Jollof rice');
+    expect(view.button('Mark unavailable: Jollof rice')?.getAttribute('aria-busy')).toBe('true'); expect(view.button('Mark unavailable: Waakye')?.getAttribute('aria-busy')).toBeFalsy();
     const request = http.expectOne(`${API}/menu/items/m1/availability`);
     expect([request.request.method, request.request.body]).toEqual(['PATCH', { available: false }]);
     request.flush(item({ available: false })); load([item({ available: false })]); view.update();

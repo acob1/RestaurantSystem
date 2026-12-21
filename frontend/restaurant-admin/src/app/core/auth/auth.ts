@@ -51,9 +51,13 @@ export class Auth {
   login(email: string, password: string) { return this.api.login(email, password).pipe(tap(session => this.store.set(session))); }
   /** Picks up role changes made since the last sign-in. */
   refresh() { this.api.me().subscribe({ next: staff => this.store.update(staff), error: () => undefined }); }
+  /** True while the server is told about a sign-out, so the button can show it is working. */
+  readonly leaving = signal(false);
   logout() {
+    if (this.leaving()) return;
+    this.leaving.set(true);
     // The device signs out even when the server cannot be reached; the session then ends on its own.
     this.api.logout().subscribe({ next: () => this.leave(), error: () => this.leave() });
   }
-  leave() { this.store.set(null); void this.router.navigateByUrl('/login'); }
+  leave() { this.leaving.set(false); this.store.set(null); void this.router.navigateByUrl('/login'); }
 }

@@ -10,7 +10,7 @@ import { MoneyPipe, WhenPipe, toMinor } from '../../shared/pipes/pipes';
     @if (receipt.duplicateImage) {<p class="notice warning" role="alert"><strong>Same photo used before.</strong> This exact image was already sent for another payment.</p>}
     @if (receipt.candidateReference || receipt.candidateAmountMinor) {<p class="muted">Read from photo, unconfirmed: {{ receipt.candidateReference }} {{ receipt.candidateAmountMinor | money }}</p>}
     @if (receipt.deleted) {<p class="muted">The photo was deleted.</p>} @else if (images()[receipt.id]; as url) {<img [src]="url" alt="Payment receipt sent by the customer" referrerpolicy="no-referrer" (error)="expired(receipt.id)">}
-    @else {<button type="button" class="button secondary" [disabled]="viewing.busy()" (click)="view(receipt.id)">View receipt</button>}</div>} @empty {<p class="muted">No receipt photo was sent.</p>}
+    @else {<button type="button" class="button secondary" [disabled]="viewing.busy()" [attr.aria-busy]="viewing.busy() || null" (click)="view(receipt.id)">View receipt</button>}</div>} @empty {<p class="muted">No receipt photo was sent.</p>}
   @if (viewing.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}</section>
 <section><h3>2. Check the money arrived</h3><p>Expected: <strong>{{ review().amountMinor | money }}</strong></p>
   <form class="form" [formGroup]="form" (ngSubmit)="ask('approve')" novalidate>
@@ -21,7 +21,7 @@ import { MoneyPipe, WhenPipe, toMinor } from '../../shared/pipes/pipes';
     @if (problem(); as text) {<small class="field-error" role="alert">{{ text }}</small>}
     @if (action.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}
     @if (asking(); as choice) {<div class="notice" role="alertdialog" aria-label="Confirm decision"><p>{{ choice === 'approve' ? (form.controls.simulated.value ? 'Approve as a simulated payment?' : 'Approve? You confirm you saw this money in the restaurant account.') : 'Reject this payment and tell the customer why?' }}</p>
-      <div class="actions"><button type="button" class="button" [class.primary]="choice === 'approve'" [class.danger]="choice === 'reject'" [disabled]="action.busy()" (click)="confirm()">{{ choice === 'approve' ? 'Confirm approval' : 'Confirm rejection' }}</button><button type="button" class="button secondary" (click)="asking.set(null)">Back</button></div></div>}
+      <div class="actions"><button type="button" class="button" [class.primary]="choice === 'approve'" [class.danger]="choice === 'reject'" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null" (click)="confirm()">{{ choice === 'approve' ? 'Confirm approval' : 'Confirm rejection' }}</button><button type="button" class="button secondary" (click)="asking.set(null)">Back</button></div></div>}
     @else {<div class="actions"><button class="button primary">Approve</button><button type="button" class="button secondary" (click)="ask('reject')">Reject</button></div>}</form></section></div>` })
 export class ReviewPanel {
   readonly review = input.required<Review>();

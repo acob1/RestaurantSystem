@@ -12,7 +12,7 @@ import { InitialsPipe, MoneyPipe, WhenPipe, accraDay } from '../../shared/pipes/
 
 const sum = (days: ReportDay[]) => days.reduce((all, day) => all + day.revenueMinor, 0);
 @Component({ selector: 'app-dashboard', imports: [RouterLink, State, Chip, Icon, Trend, InitialsPipe, MoneyPipe, WhenPipe], template: `
-<div class="page-heading"><div><h1><span class="sr-only">Overview: </span>{{ greeting }}</h1><p>{{ today }} · updates every 20 seconds</p></div><button type="button" class="button secondary" (click)="refresh()" [disabled]="overview.loading()"><app-icon name="refresh" /> Refresh</button></div>
+<div class="page-heading"><div><h1><span class="sr-only">Overview: </span>{{ greeting }}</h1><p>{{ today }} · updates every 20 seconds</p></div><button type="button" class="button secondary" (click)="refresh()" [disabled]="overview.loading()" [attr.aria-busy]="overview.loading() || null"><app-icon name="refresh" /> Refresh</button></div>
 <app-state [source]="overview" />
 @if (overview.data(); as o) {
   <div class="cards">

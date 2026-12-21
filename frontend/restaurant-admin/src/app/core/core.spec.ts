@@ -13,7 +13,7 @@ import { Auth, SessionStore } from './auth/auth';
 import { allowed, signedIn } from './guards/guards';
 import { Api } from './services/api';
 import { explain } from './services/errors';
-import { Live } from './services/live';
+import { Action, Live } from './services/live';
 import { RuntimeConfig } from './services/runtime-config';
 
 @Component({ template: 'blank' }) class Blank {}
@@ -149,6 +149,14 @@ describe('loading data', () => {
     calls[0].next(1); calls[0].complete();
     vi.advanceTimersByTime(1000);
     expect(calls).toHaveLength(2);
+  });
+  it('marks only the row whose action is running, until it finishes or fails', () => {
+    configure(); const action = TestBed.runInInjectionContext(() => new Action());
+    const first = new Subject<number>(); action.run(first, () => undefined, 'a');
+    expect([action.busyFor('a'), action.busyFor('b'), action.busy()]).toEqual([true, false, true]);
+    first.next(1); first.complete(); expect(action.busyFor('a')).toBe(false);
+    const second = new Subject<number>(); action.run(second, () => undefined, 'b');
+    second.error(new HttpErrorResponse({ status: 500 })); expect([action.busyFor('b'), action.busy()]).toEqual([false, false]);
   });
   it('keeps the last good data when a refresh fails', () => {
     configure();

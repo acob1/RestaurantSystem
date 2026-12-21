@@ -22,7 +22,7 @@ describe('payment review', () => {
     view.click('Approve'); expect(view.text()).toContain('Enter the transaction reference');
     view.type('[formcontrolname=reference]', 'MTN-123'); view.type('[formcontrolname=amount]', '100'); view.click('Approve'); expect(view.text()).toContain('must match the order total');
     view.type('[formcontrolname=amount]', '110'); view.click('Approve'); http.expectNone(`${API}/payments/reviews/r1/decision`);
-    view.click('Confirm approval'); const request = decision();
+    view.click('Confirm approval'); expect(view.button('Confirm approval')?.getAttribute('aria-busy')).toBe('true'); const request = decision();
     expect(request.request.body).toEqual({ approved: true, notes: null, transactionReference: 'MTN-123', receivedAmountMinor: 11000, simulated: false });
     request.flush(review({ approved: true })); http.expectOne(`${API}/payments/reviews?page=1&pageSize=20&decided=false`).flush(page([])); view.update();
     expect(view.text()).toContain('payment approved'); expect(view.text()).toContain('No payments to review');

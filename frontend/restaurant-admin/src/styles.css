@@ -105,8 +105,11 @@ dl { margin: 0; } dl > div { display: flex; justify-content: space-between; gap:
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* Working indicator on buttons while a save or action runs (set aria-busy). */
-.button[aria-busy="true"]::before { content: ""; width: 18px; padding: 3px; aspect-ratio: 1; border-radius: 50%; background: #25b09b; flex: none;
+button[aria-busy="true"]::before { content: ""; width: 18px; padding: 3px; aspect-ratio: 1; border-radius: 50%; background: #25b09b; flex: none;
   --_m: conic-gradient(#0000 10%, #000), linear-gradient(#000 0 0) content-box; -webkit-mask: var(--_m); mask: var(--_m);
   -webkit-mask-composite: source-out; mask-composite: subtract; animation: button-loader 1s infinite linear; }
 @keyframes button-loader { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .button[aria-busy="true"]::before { animation-duration: 3s; } }
+/* Smaller loader beside a text link; in an icon button it takes the icon's place. Icons in a busy button give way to it. */
+button.link[aria-busy="true"] { display: inline-flex; align-items: center; gap: 6px; }
+button.link[aria-busy="true"]::before, .icon-button[aria-busy="true"]::before { width: 14px; padding: 2px; }
+button[aria-busy="true"] app-icon { display: none; }
