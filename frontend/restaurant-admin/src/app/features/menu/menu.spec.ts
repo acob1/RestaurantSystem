@@ -3,6 +3,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { API, configure, page, render } from '../../testing';
 import { MenuItem } from '../../shared/models/models';
 import { ItemForm } from './item-form';
+import { Categories } from './categories';
 import { Menu } from './menu';
 const item = (more: Partial<MenuItem> = {}): MenuItem => ({ id: 'm1', categoryId: 'mains', name: 'Jollof rice', description: 'Freshly made', priceMinor: 4550, available: true, allergens: null, preparationMinutes: 20, imageUrl: null,
   variants: [{ id: 'v1', name: 'Large', priceMinor: 6000, available: true }], addons: [], stockQuantity: null, ...more });
@@ -82,5 +83,21 @@ describe('ItemForm', () => {
     choose(photo()); view.click('Upload photo');
     http.expectOne(`${API}/menu/items/m1/image`).flush({ error: 'Image storage rejected the upload.' }, { status: 400, statusText: 'Bad Request' }); view.update();
     expect(view.text()).toContain('Image storage rejected the upload.'); expect(view.button('Upload photo')!.disabled).toBe(false);
+  });
+});
+
+describe('Categories', () => {
+  let http: HttpTestingController;
+  beforeEach(() => { http = configure(['Manager']); });
+  it('shows that a save is running, then confirms it', async () => {
+    const view = await render(Categories);
+    http.expectOne(`${API}/menu/categories`).flush([]); view.update();
+    view.type('[formcontrolname=name]', ' Rice Dishes '); view.click('Save category'); view.update();
+    expect(view.text()).toContain('Saving…');
+    const request = http.expectOne(r => r.method === 'POST' && r.url === `${API}/menu/categories`);
+    expect(request.request.body).toMatchObject({ name: 'Rice Dishes' });
+    request.flush({ id: 'c1', name: 'Rice Dishes', sortOrder: 0 }); view.update();
+    http.expectOne(`${API}/menu/categories`).flush([{ id: 'c1', name: 'Rice Dishes', sortOrder: 0 }]); view.update();
+    expect(view.text()).toContain('Rice Dishes saved.'); expect(view.text()).toContain('Save category');
   });
 });
