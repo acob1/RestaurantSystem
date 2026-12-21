@@ -26,7 +26,8 @@ test('staff create a category, add a dish with a photo and change its availabili
   await page.getByRole('button', { name: 'Categories', exact: true }).click();
   await page.getByLabel('Name').fill(category);
   await page.getByRole('button', { name: 'Save category' }).click();
-  await expect(page.getByText(category)).toBeVisible();
+  await expect(page.getByText(`${category} saved.`)).toBeVisible();
+  await expect(page.getByText(category, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Dishes', exact: true }).click();
   await page.getByRole('button', { name: 'Add dish' }).click();
   await page.getByLabel('Name', { exact: true }).fill(dish);
@@ -36,7 +37,8 @@ test('staff create a category, add a dish with a photo and change its availabili
   await expect(page.getByText('Enter a price above zero')).toBeVisible();
   await page.getByRole('textbox', { name: 'Price (GHS)' }).fill('25.50');
   await page.getByRole('button', { name: 'Save dish' }).click();
-  await expect(page.getByText('Dish saved.')).toBeVisible();
+  await expect(page.getByText(`${dish} saved. Choose Edit to add a photo.`)).toBeVisible();
+  await page.getByRole('button', { name: `Edit ${dish}` }).click();
   await page.getByLabel('Choose a photo').setInputFiles({ name: 'kebab.png', mimeType: 'image/png', buffer: pixel });
   await page.getByRole('button', { name: 'Upload photo' }).click();
   await expect(page.getByText('Photo saved.')).toBeVisible();
@@ -45,8 +47,8 @@ test('staff create a category, add a dish with a photo and change its availabili
   const row = page.getByRole('row').filter({ hasText: dish });
   await expect(row).toContainText('GHS 25.50');
   await expect(row.locator('img')).toHaveAttribute('src', /menu-images/);
-  await page.getByRole('button', { name: `Mark unavailable: ${dish}` }).click();
-  await expect(page.getByRole('button', { name: `Mark available: ${dish}` })).toBeVisible();
+  await page.getByRole('checkbox', { name: `Available: ${dish}` }).click();
+  await expect(page.getByRole('checkbox', { name: `Available: ${dish}` })).not.toBeChecked();
 });
 
 test('an order is reviewed, paid, cooked and tracked by the customer', async ({ page }) => {

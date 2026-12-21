@@ -25,7 +25,7 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
       <app-field-error [show]="option.touched && option.invalid" text="Enter a name and a price such as 5 or 5.50." />}
     <button type="button" class="button secondary" (click)="form.controls[group.key].push(option())">Add {{ group.one }}</button></fieldset>}
   @if (action.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}@if (message(); as text) {<p class="notice" role="status">{{ text }}</p>}
-  <div class="actions"><button class="button primary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null">Save dish</button><button type="button" class="button secondary" (click)="closed.emit()">Back to menu</button>@if (saved()) {<button type="button" class="button danger" [disabled]="action.busy()" (click)="removing.set(true)">Delete</button>}</div>
+  <div class="actions"><button class="button primary" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null">Save dish</button><button type="button" class="button secondary" (click)="closed.emit(null)">Back to menu</button>@if (saved()) {<button type="button" class="button danger" [disabled]="action.busy()" (click)="removing.set(true)">Delete</button>}</div>
   @if (removing()) {<div class="notice warning" role="alertdialog" aria-label="Confirm deletion"><p>Delete {{ saved()?.name }}? Past orders keep it.</p><div class="actions"><button type="button" class="button danger" [disabled]="action.busy()" [attr.aria-busy]="action.busy() || null" (click)="remove()">Delete dish</button><button type="button" class="button secondary" (click)="removing.set(false)">Keep</button></div></div>}</form>
 <section class="panel form"><h2>Photo</h2>@if (!saved()) {<p class="muted">Save the dish first, then add a photo.</p>} @else {
   @if (preview() ?? saved()?.imageUrl; as url) {<img class="photo" [src]="url" alt="Dish photo preview">}
@@ -33,7 +33,7 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
   @if (progress() !== null) {<progress max="100" [value]="progress()" aria-label="Upload progress"></progress>}@if (upload.error(); as error) {<p class="notice warning" role="alert">{{ error }}</p>}
   <div class="actions">@if (file()) {<button type="button" class="button primary" [disabled]="upload.busy()" [attr.aria-busy]="upload.busy() || null" (click)="send()">{{ upload.busy() ? 'Uploading…' : 'Upload photo' }}</button>}@if (saved()?.imageUrl && !file()) {<button type="button" class="button secondary" [disabled]="upload.busy()" [attr.aria-busy]="upload.busy() || null" (click)="clearImage()">Remove photo</button>}</div>}</section>` })
 export class ItemForm implements OnInit {
-  readonly item = input.required<MenuItem | null>(); readonly categories = input.required<Category[]>(); readonly closed = output<void>();
+  readonly item = input.required<MenuItem | null>(); readonly categories = input.required<Category[]>(); /** Emits a message for the menu list, or null when nothing changed. */ readonly closed = output<string | null>();
   private readonly api = inject(Api); private readonly build = inject(NonNullableFormBuilder);
   readonly action = new Action(); readonly upload = new Action();
   readonly saved = signal<MenuItem | null>(null); readonly message = signal<string | null>(null); readonly removing = signal(false);
@@ -55,9 +55,9 @@ export class ItemForm implements OnInit {
     if (this.form.invalid) return;
     const v = this.form.getRawValue(), options = (list: typeof v.variants): SaveOption[] => list.map(x => ({ id: x.id, name: x.name.trim(), priceMinor: toMinor(x.price) ?? 0, available: x.available })), number = (text: string) => text ? Number(text) : null;
     this.action.run(this.api.saveItem(this.saved()?.id ?? null, { categoryId: v.categoryId, name: v.name.trim(), description: v.description.trim() || null, priceMinor: toMinor(v.price) ?? 0, available: v.available, allergens: v.allergens.trim() || null,
-      preparationMinutes: number(v.minutes), stockQuantity: number(v.stock), variants: options(v.variants), addons: options(v.addons) }), item => { this.saved.set(item); this.fill(item); this.message.set('Dish saved.'); });
+      preparationMinutes: number(v.minutes), stockQuantity: number(v.stock), variants: options(v.variants), addons: options(v.addons) }), item => this.closed.emit(item.imageUrl ? `${item.name} saved.` : `${item.name} saved. Choose Edit to add a photo.`));
   }
-  remove() { const item = this.saved(); if (item) this.action.run(this.api.deleteItem(item.id), () => this.closed.emit()); }
+  remove() { const item = this.saved(); if (item) this.action.run(this.api.deleteItem(item.id), () => this.closed.emit(`${item.name} deleted.`)); }
   choose(event: Event) {
     const file = (event.target as HTMLInputElement).files?.[0] ?? null;
     this.upload.error.set(null); this.progress.set(null); this.file.set(null); this.setPreview(null);

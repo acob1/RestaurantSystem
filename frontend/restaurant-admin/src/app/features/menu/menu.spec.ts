@@ -21,14 +21,30 @@ describe('Menu', () => {
     view.type('[type=search]', 'missing');
     expect(view.text()).toContain('No dishes match your search');
   });
-  it('switches availability', async () => {
+  it('returns to the list after saving a dish and says so', async () => {
+    http = configure(['Manager']); const view = await render(Menu);
+    load([item({ imageUrl: 'https://res.cloudinary.com/demo/image/upload/m1.jpg' })]); view.update(); view.click('Edit Jollof rice');
+    expect(view.text()).toContain('Edit dish'); view.click('Save dish');
+    http.expectOne(`${API}/menu/items/m1`).flush(item({ imageUrl: 'https://res.cloudinary.com/demo/image/upload/m1.jpg' }));
+    load([item()]); view.update();
+    expect(view.text()).not.toContain('Edit dish'); expect(view.text()).toContain('Jollof rice saved.'); expect(view.text()).not.toContain('Choose Edit');
+  });
+  it('switches availability with a checkbox', async () => {
     http = configure(['Kitchen']); const view = await render(Menu);
-    load([item(), item({ id: 'm2', name: 'Waakye' })]); view.update(); view.click('Mark unavailable: Jollof rice');
-    expect(view.button('Mark unavailable: Jollof rice')?.getAttribute('aria-busy')).toBe('true'); expect(view.button('Mark unavailable: Waakye')?.getAttribute('aria-busy')).toBeFalsy();
+    const box = (name: string) => view.element.querySelector<HTMLInputElement>(`input[aria-label="Available: ${name}"]`)!;
+    load([item(), item({ id: 'm2', name: 'Waakye' })]); view.update();
+    expect(box('Jollof rice').checked).toBe(true); box('Jollof rice').click(); view.update();
+    expect(box('Jollof rice').closest('label')!.getAttribute('aria-busy')).toBe('true'); expect(box('Waakye').closest('label')!.getAttribute('aria-busy')).toBeNull(); expect(box('Waakye').disabled).toBe(true);
     const request = http.expectOne(`${API}/menu/items/m1/availability`);
     expect([request.request.method, request.request.body]).toEqual(['PATCH', { available: false }]);
     request.flush(item({ available: false })); load([item({ available: false })]); view.update();
-    expect(view.button('Mark available: Jollof rice')).toBeDefined();
+    expect(box('Jollof rice').checked).toBe(false);
+  });
+  it('leaves the checkbox as it was when the change fails', async () => {
+    http = configure(['Kitchen']); const view = await render(Menu); load([item()]); view.update();
+    const box = view.element.querySelector<HTMLInputElement>('input[aria-label="Available: Jollof rice"]')!; box.click(); view.update();
+    http.expectOne(`${API}/menu/items/m1/availability`).error(new ProgressEvent('offline')); view.update();
+    expect(box.checked).toBe(true); expect(view.element.querySelector('[role=alert]')).not.toBeNull();
   });
   it('hides editing from kitchen staff', async () => {
     http = configure(['Kitchen']); const view = await render(Menu); load([item()]); view.update();
@@ -58,7 +74,8 @@ describe('ItemForm', () => {
     view.type('.option [formcontrolname=name]', 'Small'); view.type('.option [formcontrolname=price]', '30'); view.click('Save dish');
     const request = http.expectOne(`${API}/menu/items`);
     expect(request.request.body).toMatchObject({ name: 'Waakye', categoryId: 'mains', priceMinor: 4550, stockQuantity: null, variants: [{ id: null, name: 'Small', priceMinor: 3000, available: true }], addons: [] });
-    request.flush(item()); view.update(); expect(view.text()).toContain('Dish saved.');
+    const closed: (string | null)[] = []; (view.page as ItemForm).closed.subscribe(x => closed.push(x));
+    request.flush(item()); view.update(); expect(closed).toEqual(['Jollof rice saved. Choose Edit to add a photo.']);
   });
   it('edits keep option ids so past choices stay linked', async () => {
     const view = await render(ItemForm, { item: item(), categories });
