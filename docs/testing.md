@@ -5,7 +5,7 @@ Commands are in the [README](../README.md#test). Everything below ran on one Mac
 | Suite | Result | What it covers |
 | --- | --- | --- |
 | C# unit | 20 passed | totals, fees, promotions, order and payment steps, opening hours |
-| API on PostgreSQL 17.6 | 114 passed | the full request pipeline under the restricted database role: sign-in, every role, checkout, Paystack signatures and mismatches, refunds, receipts, duplicate and lost messages, retention, upgrading an old database |
+| API on PostgreSQL 17.6 | 115 passed | the full request pipeline under the restricted database role: sign-in, owner password reset, every role, checkout, Paystack signatures and mismatches, refunds, receipts, duplicate and lost messages, retention, upgrading an old database |
 | Angular | 85 passed | guards, services, forms, role-based buttons, error and empty states |
 | Browser, real API and database | 14 passed | seven journeys on desktop and again on mobile |
 | Workflow files | 49 passed | structure, every code node and expression, builders match files |
