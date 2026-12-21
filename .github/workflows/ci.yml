@@ -42,7 +42,8 @@ jobs:
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
   e2e:
-    runs-on: ubuntu-latest
+    # Playwright 1.58.2 cannot install its browser on ubuntu-latest (26.04). Move together with a Playwright upgrade.
+    runs-on: ubuntu-24.04
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
