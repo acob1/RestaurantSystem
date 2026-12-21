@@ -33,22 +33,32 @@ public static class MetaWebhookEndpoints
     }
 
     private static async Task<IResult> Receive(HttpRequest request, IConfiguration config,
-        BusinessDbContext db, CancellationToken cancellationToken)
+        BusinessDbContext db, ILoggerFactory logs, CancellationToken cancellationToken)
     {
+        // Meta only sees a status code, so every refusal is logged with its reason; no secrets, phone numbers shortened.
+        var log = logs.CreateLogger("Restaurant.MetaWebhook");
         if (!config.GetValue<bool>("Meta:TestMode")) return Results.NotFound();
         var appSecret = config["Meta:AppSecret"];
         var expectedPhone = config["Meta:PhoneNumberId"];
         var allowedSender = config["Meta:AllowedTestRecipient"];
         if (string.IsNullOrWhiteSpace(appSecret) || string.IsNullOrWhiteSpace(expectedPhone) ||
-            string.IsNullOrWhiteSpace(allowedSender)) return Results.StatusCode(503);
+            string.IsNullOrWhiteSpace(allowedSender))
+        {
+            log.LogError("WhatsApp message refused: Meta__AppSecret, Meta__PhoneNumberId or Meta__AllowedTestRecipient is not set.");
+            return Results.StatusCode(503);
+        }
         if (await RawBody.Read(request, MaxBodyBytes, cancellationToken) is not { } raw) return Results.StatusCode(413);
         if (!ValidSignature(appSecret, request.Headers["X-Hub-Signature-256"].ToString(), raw))
+        {
+            log.LogWarning("WhatsApp message refused: the signature does not match Meta__AppSecret. Check it equals the app's current App Secret.");
             return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
 
         List<IncomingText> messages;
         try { messages = ParseTexts(raw, expectedPhone, allowedSender); }
-        catch (JsonException) { return Results.BadRequest(new { error = "invalid_meta_payload" }); }
-        catch (InvalidOperationException) { return Results.BadRequest(new { error = "invalid_meta_payload" }); }
+        catch (RefusedMessage refused) { log.LogWarning("WhatsApp message refused: {Reason}", refused.Message); return Results.BadRequest(new { error = "invalid_meta_payload" }); }
+        catch (JsonException) { log.LogWarning("WhatsApp message refused: the payload is not in Meta's format."); return Results.BadRequest(new { error = "invalid_meta_payload" }); }
+        catch (InvalidOperationException) { log.LogWarning("WhatsApp message refused: the payload is not in Meta's format."); return Results.BadRequest(new { error = "invalid_meta_payload" }); }
         if (messages.Count > 10) return Results.StatusCode(413);
 
         var accepted = 0;
@@ -62,6 +72,7 @@ public static class MetaWebhookEndpoints
                 ON CONFLICT ("MessageId") DO NOTHING
                 """, cancellationToken);
         }
+        if (messages.Count > 0) log.LogInformation("WhatsApp messages received: {Accepted} new, {Duplicates} repeated.", accepted, messages.Count - accepted);
         return Results.Json(new { accepted, duplicates = messages.Count - accepted }, statusCode: 200);
     }
 
@@ -106,7 +117,8 @@ public static class MetaWebhookEndpoints
                     metadata.ValueKind != JsonValueKind.Object || !metadata.TryGetProperty("phone_number_id", out var phone))
                     throw new JsonException();
                 var phoneId = phone.GetString();
-                if (phoneId != expectedPhone) throw new JsonException();
+                if (phoneId != expectedPhone)
+                    throw new RefusedMessage($"it was sent to phone number ID {phoneId}, but Meta__PhoneNumberId is {expectedPhone}.");
                 foreach (var message in messages.EnumerateArray())
                 {
                     if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("type", out var type)) throw new JsonException();
@@ -124,6 +136,8 @@ public static class MetaWebhookEndpoints
                     }
                     else text = content.TryGetProperty("body", out var bodyElement) ? bodyElement.GetString() : null;
                     var id = idElement.GetString(); var from = fromElement.GetString();
+                    if (from != allowedSender)
+                        throw new RefusedMessage($"it came from a number ending {Last4(from)}, but Meta__AllowedTestRecipient ends {Last4(allowedSender)}.");
                     if (id is null || !id.StartsWith("wamid.", StringComparison.Ordinal) || id.Length > 200 ||
                         from != allowedSender || text is null || text.Length is < 1 or > 1000 || string.IsNullOrWhiteSpace(text))
                         throw new JsonException();
@@ -133,6 +147,11 @@ public static class MetaWebhookEndpoints
         }
         return result;
     }
+
+    private static string Last4(string? number) => number is { Length: >= 4 } ? number[^4..] : "(none)";
+
+    /// <summary>A well-formed message this test setup must not accept; the reason is safe to log.</summary>
+    private sealed class RefusedMessage(string reason) : JsonException(reason);
 
     private sealed record IncomingText(string Id, string PhoneNumberId, string From, string Text, string? MediaId);
 }
