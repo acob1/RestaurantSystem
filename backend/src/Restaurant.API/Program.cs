@@ -77,6 +77,9 @@ if (args.Contains("--create-owner")) {
     if ((await staff.List(default)).Any(x => x.Active && x.Roles.Contains(Restaurant.Domain.StaffRoles.Owner)))
         throw new InvalidOperationException("An active owner already exists. Manage staff from the dashboard.");
     await staff.Create(new(Setting("OWNER_EMAIL"), Setting("OWNER_NAME"), Setting("OWNER_PASSWORD"), [Restaurant.Domain.StaffRoles.Owner]), default);
+    // A new database has no restaurant profile yet; the public profile and the opening-hours time zone read it.
+    var business = scope.ServiceProvider.GetRequiredService<BusinessDbContext>();
+    if (!await business.Restaurants.AnyAsync()) { business.Restaurants.Add(new Restaurant.Domain.RestaurantProfile()); await business.SaveChangesAsync(); }
     Console.WriteLine("Owner account created.");
     return;
 }

@@ -14,8 +14,9 @@ GRANT USAGE ON SCHEMA public TO restaurant_api_test;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM restaurant_api_test;
 
 -- Read-only. Roles are fixed by migrations.
-GRANT SELECT ON "Restaurants", "Roles" TO restaurant_api_test;
-GRANT UPDATE ON "Restaurants" TO restaurant_api_test;
+GRANT SELECT ON "Roles" TO restaurant_api_test;
+-- The one restaurant profile is created on first use (owner setup or first settings save) and never deleted.
+GRANT SELECT, INSERT, UPDATE ON "Restaurants" TO restaurant_api_test;
 
 -- History can be added to but never changed or removed by the API.
 GRANT SELECT, INSERT ON "AuditLogs", "OrderStatusHistories", "OrderItems" TO restaurant_api_test;

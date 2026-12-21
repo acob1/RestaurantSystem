@@ -40,7 +40,6 @@ public sealed class ApiFixture : IAsyncLifetime
         await using (var owner = new BusinessDbContext(new DbContextOptionsBuilder<BusinessDbContext>().UseNpgsql(connection).Options))
         {
             await owner.Database.MigrateAsync();
-            if (!await owner.Restaurants.AnyAsync()) { owner.Restaurants.Add(new RestaurantProfile()); await owner.SaveChangesAsync(); }
             if (container is not null)
             {
                 await owner.Database.ExecuteSqlRawAsync("CREATE ROLE restaurant_api_test LOGIN PASSWORD 'restricted'");
@@ -48,6 +47,9 @@ public sealed class ApiFixture : IAsyncLifetime
                 connection = new Npgsql.NpgsqlConnectionStringBuilder(connection) { Username = "restaurant_api_test", Password = "restricted" }.ConnectionString;
             }
         }
+        // Created with the API's own rights, as on a fresh hosted database.
+        await using (var api = new BusinessDbContext(new DbContextOptionsBuilder<BusinessDbContext>().UseNpgsql(connection).Options))
+            if (!await api.Restaurants.AnyAsync()) { api.Restaurants.Add(new RestaurantProfile()); await api.SaveChangesAsync(); }
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => {
             b.UseEnvironment("Testing");
             // Host settings are visible during minimal-host startup, before DI registration.
