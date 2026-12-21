@@ -105,6 +105,40 @@ public sealed class SecurityTests(ApiFixture fixture) : IClassFixture<ApiFixture
     }
 
     [Fact]
+    public async Task OwnerPasswordResetUnlocksTheOwnerAndEndsOldSessionsButNotForOtherStaff()
+    {
+        var owner = $"{Guid.NewGuid():N}@example.test";
+        var support = $"{Guid.NewGuid():N}@example.test";
+        const string newPassword = "a-fresh-owner-passphrase";
+        using (var scope = fixture.Factory.Services.CreateScope())
+        {
+            var staff = scope.ServiceProvider.GetRequiredService<IStaffService>();
+            await staff.Create(new(owner, "Reset Owner", ApiFixture.Password, [StaffRoles.Owner]), default);
+            await staff.Create(new(support, "Reset Support", ApiFixture.Password, [StaffRoles.Support]), default);
+        }
+        var client = fixture.Anonymous();
+        var oldSession = (await (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(owner, ApiFixture.Password))).Content.ReadFromJsonAsync<LoginResult>())!;
+        for (var i = 0; i < 5; i++)
+            await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(owner, "wrong-password-value"));
+
+        using (var scope = fixture.Factory.Services.CreateScope())
+        {
+            var staff = scope.ServiceProvider.GetRequiredService<IStaffService>();
+            await Assert.ThrowsAsync<BusinessRuleException>(() => staff.ResetOwnerPassword(owner, "short", default));
+            await Assert.ThrowsAsync<NotFoundException>(() => staff.ResetOwnerPassword(support, newPassword, default));
+            await Assert.ThrowsAsync<NotFoundException>(() => staff.ResetOwnerPassword("nobody@example.test", newPassword, default));
+            await staff.ResetOwnerPassword(owner.ToUpperInvariant(), newPassword, default);
+        }
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(owner, ApiFixture.Password))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(owner, newPassword))).StatusCode);
+        var old = fixture.Anonymous();
+        old.DefaultRequestHeaders.Authorization = new("Bearer", oldSession.Token);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await old.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.True(await fixture.Db(db => db.AuditLogs.AnyAsync(x => x.Action == "staff.owner_password_reset")));
+    }
+
+    [Fact]
     public async Task DisablingStaffEndsTheirSessionAndTheLastOwnerIsProtected()
     {
         var owner = await fixture.Staff(StaffRoles.Owner);

@@ -83,6 +83,16 @@ if (args.Contains("--create-owner")) {
     Console.WriteLine("Owner account created.");
     return;
 }
+if (args.Contains("--reset-owner-password")) {
+    // Recovery when the only owner cannot sign in. Needs the database connection, so only someone with server access can use it.
+    using var scope = app.Services.CreateScope();
+    var staff = scope.ServiceProvider.GetRequiredService<IStaffService>();
+    string Setting(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value
+        : throw new InvalidOperationException($"{name} is required.");
+    await staff.ResetOwnerPassword(Setting("OWNER_EMAIL"), Setting("OWNER_PASSWORD"), default);
+    Console.WriteLine("Owner password reset. Sign in with the new password.");
+    return;
+}
 if (args.Contains("--migrate")) {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<BusinessDbContext>();

@@ -122,6 +122,19 @@ public sealed class StaffService(BusinessDbContext db, ICurrentActor current) : 
         await RevokeSessions(id, null, ct);
     }
 
+    public async Task ResetOwnerPassword(string email, string newPassword, CancellationToken ct)
+    {
+        RequireStrongPassword(newPassword);
+        var normalized = StaffUser.NormalizeEmail(email);
+        var user = await db.StaffUsers.Include(x => x.Roles).SingleOrDefaultAsync(x => x.Email == normalized, ct);
+        if (user is null || !user.Active || user.Roles.All(x => x.Name != StaffRoles.Owner))
+            throw new NotFoundException("No active owner account uses that email.");
+        user.SetPasswordHash(Hasher.HashPassword(user, newPassword));
+        db.Audit(current.Actor, "staff.owner_password_reset", user.Id, "StaffUser", "command line");
+        await db.SaveChangesAsync(ct);
+        await RevokeSessions(user.Id, null, ct);
+    }
+
     public async Task<Page<AuditLogDto>> Audit(int page, int pageSize, string? resourceId, CancellationToken ct)
     {
         var query = db.AuditLogs.AsNoTracking().Where(x => resourceId == null || x.ResourceId == resourceId);

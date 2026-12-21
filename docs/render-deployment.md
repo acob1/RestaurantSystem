@@ -41,6 +41,8 @@ read -r OWNER_EMAIL; read -r OWNER_NAME; read -rs OWNER_PASSWORD; export OWNER_E
 dotnet run --project backend/src/Restaurant.API --no-launch-profile -- --create-owner
 ```
 
+The password prompt shows nothing, so a typing slip is easy. If the owner cannot sign in, set a new password the same way: `read -r OWNER_EMAIL; read -rs OWNER_PASSWORD; export OWNER_EMAIL OWNER_PASSWORD`, then run with `-- --reset-owner-password`.
+
 **6. Update n8n:** [n8n guide](n8n-setup.md).
 
 **7. Dashboard.** Create a Render Static Site: root `frontend/restaurant-admin`, build `npm ci && node scripts/write-config.mjs && npm run build`, publish `dist/restaurant-admin/browser`, `NODE_VERSION=24.15.0`, `PUBLIC_API_BASE_URL` = the API address. Add a rewrite from `/*` to `/index.html` and the headers listed in `infrastructure/render/render.yaml`.

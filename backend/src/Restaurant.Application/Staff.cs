@@ -31,5 +31,7 @@ public interface IStaffService
     Task<StaffDto> Create(CreateStaffRequest request, CancellationToken ct);
     Task<StaffDto> Update(Guid id, UpdateStaffRequest request, CancellationToken ct);
     Task ChangePassword(Guid id, ChangePasswordRequest request, CancellationToken ct);
+    /// <summary>Recovery for a locked-out owner, run only from the server's command line. Clears the lockout and signs out every session.</summary>
+    Task ResetOwnerPassword(string email, string newPassword, CancellationToken ct);
     Task<Page<AuditLogDto>> Audit(int page, int pageSize, string? resourceId, CancellationToken ct);
 }

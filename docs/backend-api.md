@@ -46,3 +46,5 @@ OWNER_EMAIL=… OWNER_NAME=… OWNER_PASSWORD=… dotnet run --project backend/s
 ```
 
 It refuses when an active owner exists. Passwords need at least 12 characters.
+
+If the only owner forgets the password or is locked out, run the same way with `OWNER_EMAIL`, `OWNER_PASSWORD` and `--reset-owner-password`. It works only for an active owner, clears the lockout, signs out every session of that owner and writes an audit entry.
