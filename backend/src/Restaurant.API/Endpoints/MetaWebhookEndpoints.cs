@@ -55,7 +55,7 @@ public static class MetaWebhookEndpoints
         }
 
         List<IncomingText> messages;
-        try { messages = ParseTexts(raw, expectedPhone, allowedSender); }
+        try { messages = ParseTexts(raw, expectedPhone, allowedSender, log); }
         catch (RefusedMessage refused) { log.LogWarning("WhatsApp message refused: {Reason}", refused.Message); return Results.BadRequest(new { error = "invalid_meta_payload" }); }
         catch (JsonException) { log.LogWarning("WhatsApp message refused: the payload is not in Meta's format."); return Results.BadRequest(new { error = "invalid_meta_payload" }); }
         catch (InvalidOperationException) { log.LogWarning("WhatsApp message refused: the payload is not in Meta's format."); return Results.BadRequest(new { error = "invalid_meta_payload" }); }
@@ -94,7 +94,7 @@ public static class MetaWebhookEndpoints
         return CryptographicOperations.FixedTimeEquals(calculated, supplied);
     }
 
-    private static List<IncomingText> ParseTexts(byte[] raw, string expectedPhone, string allowedSender)
+    private static List<IncomingText> ParseTexts(byte[] raw, string expectedPhone, string allowedSender, ILogger log)
     {
         using var doc = JsonDocument.Parse(raw);
         var root = doc.RootElement;
@@ -112,7 +112,12 @@ public static class MetaWebhookEndpoints
                 if (change.ValueKind != JsonValueKind.Object || !change.TryGetProperty("field", out var field) || field.GetString() != "messages" ||
                     !change.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.Object)
                     continue;
-                if (!value.TryGetProperty("messages", out var messages)) continue; // Delivery status notification.
+                if (!value.TryGetProperty("messages", out var messages))
+                {
+                    // Delivery status notification: Meta accepts a reply first and reports a failed delivery only here.
+                    if (value.TryGetProperty("statuses", out var statuses) && statuses.ValueKind == JsonValueKind.Array) LogStatuses(statuses, log);
+                    continue;
+                }
                 if (messages.ValueKind != JsonValueKind.Array || !value.TryGetProperty("metadata", out var metadata) ||
                     metadata.ValueKind != JsonValueKind.Object || !metadata.TryGetProperty("phone_number_id", out var phone))
                     throw new JsonException();
@@ -147,6 +152,32 @@ public static class MetaWebhookEndpoints
         }
         return result;
     }
+
+    private static void LogStatuses(JsonElement statuses, ILogger log)
+    {
+        foreach (var status in statuses.EnumerateArray().Take(10))
+        {
+            if (status.ValueKind != JsonValueKind.Object) continue;
+            var state = Text(status, "status", 20);
+            var to = Last4(Text(status, "recipient_id", 30));
+            if (state != "failed")
+            {
+                log.LogInformation("WhatsApp reply {State} for the number ending {Recipient}.", state, to);
+                continue;
+            }
+            var error = status.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Array && errors.GetArrayLength() > 0
+                ? errors[0] : default;
+            var details = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("error_data", out var data) && data.ValueKind == JsonValueKind.Object
+                ? Text(data, "details", 300) : null;
+            log.LogWarning("WhatsApp reply to the number ending {Recipient} was not delivered: Meta error {Code} {Title}. {Details}",
+                to, error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var code) ? code.ToString() : "(none)",
+                error.ValueKind == JsonValueKind.Object ? Text(error, "title", 200) : null, details);
+        }
+    }
+
+    private static string? Text(JsonElement element, string name, int max) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { } text
+            ? text.Length > max ? text[..max] : text : null;
 
     private static string Last4(string? number) => number is { Length: >= 4 } ? number[^4..] : "(none)";
 

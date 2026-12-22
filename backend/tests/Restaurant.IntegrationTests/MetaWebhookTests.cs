@@ -68,6 +68,21 @@ public sealed class MetaWebhookTests(ApiFixture fixture) : IClassFixture<ApiFixt
     }
 
     [Fact]
+    public async Task FailedDeliveryStatusIsAcknowledged()
+    {
+        var body = """
+            {"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":[
+              {"id":"wamid.out","status":"failed","recipient_id":"233200000000",
+               "errors":[{"code":131047,"title":"Re-engagement message","error_data":{"details":"More than 24 hours have passed."}}]},
+              {"id":"wamid.odd","status":"failed","errors":[{"code":"x"}]},
+              {"id":"wamid.bare","status":"failed"}]}}]}]}
+            """;
+        var response = await Send(body, Sign(body));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("\"accepted\":0", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task WrongTestNumberOrRecipientIsNotStored()
     {
         var id = "wamid." + Guid.NewGuid().ToString("N");
